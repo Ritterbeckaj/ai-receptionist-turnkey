@@ -1,0 +1,28 @@
+# Local demo uses none of these. Copy to .dev.vars only for authenticated Cloudflare dev.
+ADMIN_TOKEN=
+
+# Workers AI / AI Gateway
+MODEL_ID=@cf/meta/llama-3.1-8b-instruct
+AI_GATEWAY_ID=default
+
+# Twilio SMS and server-side voice
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_FROM_NUMBER=
+
+# Telnyx SMS and browser WebRTC voice
+TELNYX_API_KEY=
+TELNYX_FROM_NUMBER=
+TELNYX_CREDENTIAL_CONNECTION_ID=
+
+# PCM TTS for Twilio telephony (Workers AI TTS returns MP3 and is not compatible)
+ELEVENLABS_API_KEY=
+ELEVENLABS_VOICE_ID=21m00Tcm4TlvDq8ikWAM
+
+# Side-effect webhooks
+CRM_WEBHOOK_URL=
+EMAIL_WEBHOOK_URL=
+CALENDAR_WEBHOOK_URL=
+
+# Optional escalation routing
+ESCALATION_WEBHOOK_URL=

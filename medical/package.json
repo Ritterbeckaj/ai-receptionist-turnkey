@@ -1,0 +1,38 @@
+{
+  "name": "ai-receptionist-medical",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cut hold-out times and front-desk burnout by resolving hours, directions, insurance FAQs and basic appointment requests without a staff bridge.",
+  "scripts": {
+    "test": "node tests/suite.mjs && node tests/specialty-suite.mjs",
+    "demo": "node tools/demo-server.mjs",
+    "build:release": "node tools/build-release.mjs",
+    "check:syntax": "node tools/check-syntax.mjs",
+    "check:worker": "wrangler deploy --dry-run --outdir dist",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "deploy:cloudflare": "bash deploy/cloudflare-one-click.sh",
+    "deploy:button": "node tools/deploy-button.mjs",
+    "secrets": "bash deploy/set-secrets.sh",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "docker:demo": "docker compose up --build",
+    "verify": "npm run check:syntax && npm test && npm run check:worker && npm run build:release",
+    "verify:specialty": "node tests/specialty-suite.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.39",
+    "@cloudflare/voice-elevenlabs": "0.2.0",
+    "@cloudflare/voice-telnyx": "0.2.0",
+    "@cloudflare/voice-twilio": "0.1.1",
+    "agents": "0.34.1",
+    "ai": "7.0.184"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261128.1",
+    "typescript": "7.0.2",
+    "wrangler": "4.169.0"
+  }
+}

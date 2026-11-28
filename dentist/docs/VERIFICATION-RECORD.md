@@ -1,0 +1,109 @@
+# Verification record — Dental Emergency & New Patient Receptionist
+
+Generated 2026-11-27 in the authorized local research environment. All commands ran under `/home/aj/Desktop/final ai receptionists/dentist`.
+
+## 1. Source integrity
+
+- Canonical base `/root/Desktop/ai-receptionist` source hash (excluding `VERIFICATION-RECORD.md`): `380903b6408692a6ac6a3d7ea87c56719ba1172117b0bde7c80ec2b14d96b01e`
+- Canonical base release ZIP hash: `e2fdf2db3dcccb2006491c06e1e432e5fd2dc1076bb108e506b47805d4e4a5c3`
+- This specialty is a standalone derivative; the base project and both reference repositories were not modified.
+
+## 2. Toolchain
+
+- Node: `v22.23.5`
+- Wrangler: `4.169.0`
+- Demo mode: credential-free deterministic simulation; no real phone, SMS, email, CRM or calendar calls.
+
+## 3. Command result — `npm run verify`
+
+```text
+Syntax OK: 27 ES modules checked
+Config OK: package.json, wrangler.jsonc, schema.sql, migrations/0001_initial.sql
+33 checks passed
+Specialty verification: Dental Emergency & New Patient Receptionist
+8 checks passed
+> wrangler deploy --dry-run --outdir dist
+Total Upload: 3239.53 KiB / gzip: 615.83 KiB
+--dry-run: exiting now.
+Release archive: release/ai-receptionist-dentist-1.0.0.zip
+```
+
+The base suite covers 33 checks; the specialty suite covers 8 checks for hook map, scenario intents/priorities, specificity, tier gates, structured voice hooks, service injection, `GET /api/specialty` and the live demo.
+
+## 4. Deterministic release
+
+- Release source digest, excluding `docs/VERIFICATION-RECORD.md`, `release/`, `dist/` and `node_modules/`: `3277ac39e909c9eca7b2f8d6dafef3e884c3ad0604d931db99c39a9b9ac69619`
+- Digest method: SHA256 over sorted lines `<file-sha256>  <relative-path>\n` for every included file. Reproduce from this build root with `node ../tools/source-digest.mjs .` (the script is in the repository root and is intentionally outside the packaged archive).
+- Second consecutive `npm run build:release` matched the first build: **yes**.
+- Archive: `release/ai-receptionist-dentist-1.0.0.zip` with 52 files, fixed mtime `2026-11-27T00:00:00.000Z`, sorted paths, `zip -X -D`.
+- The authoritative ZIP SHA256 and file list are recorded outside the archive in `release/HASHES.md` and `release/manifest.json`; this packaged record intentionally contains no self-referential ZIP hash. Copies are written to `release/`, `/root/Desktop` and `/home/aj/Desktop`.
+
+## 5. Live demo smoke
+
+Observed from a fresh credential-free server:
+
+| Check | Result |
+| --- | --- |
+| Health specialty id | `dentist` |
+| Health mode | `credential-free-demo` |
+| `/api/specialty` rules | 4 |
+| `/api/specialty` scenarios | 3 |
+| `/api/specialty` hooks | 10 |
+| First chat scenario intent | `dental_emergency` / `urgent` |
+| Chat response specialty | `dentist` |
+| Voice hook trace | 5 entries: `onCallStart`, `afterTranscribe`, `onTurn/specialty`, `beforeSynthesize`, `onCallEnd` |
+| `/api/demo/seed` scenarios | 3 |
+| Static HTML title | Dental Emergency & New Patient Receptionist — Live Demo |
+
+## 6. Cloudflare hook verification
+
+Official documentation checked:
+
+- `https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/` — HTTP 200. Hook table includes `beforeCallStart(connection)`, `onCallStart(connection)`, `onCallEnd(connection)`, `onInterrupt(connection)`; pipeline methods include `afterTranscribe`, `beforeSynthesize` and `onTurn(transcript, context)`; the voice-agent example confirms pipeline hooks may return modified text or `null`.
+- `https://developers.cloudflare.com/agents/runtime/lifecycle/` — HTTP 200. Confirms Agent lifecycle/startup/request dispatch and durable job scheduling semantics.
+
+Hooks exposed by this build:
+
+- `onRequest`
+- `onStateChanged`
+- `beforeCallStart`
+- `onCallStart`
+- `onTurn`
+- `onCallEnd`
+- `onInterrupt`
+- `afterTranscribe`
+- `beforeSynthesize`
+- `afterSynthesize`
+
+The ten entries above are exactly `status().hooks`; `scheduleDescriptor` is an exported specialty helper from `src/specialty.mjs`, not a `status().hooks` entry.
+
+`afterSynthesize(audio, text, connection)` and `onStateChanged(state, source)` are implemented as observable pass-through/logging surfaces; they do not bypass the official Agent/voice lifecycle.
+
+## 7. Niche and workflow references
+
+All specialty reference URLs returned HTTP 200 at verification time:
+
+| Status | URL |
+| --- | --- |
+| `200` | https://dentina.ai/articles/improve-dental-patient-conversion-rate/ |
+| `200` | https://dentaleconomics.com/practice/article/55385634/the-economics-of-missed-calls-quantifying-revenue-loss-in-dental-practices |
+| `200` | https://trillet.ai/blogs/cost-of-a-missed-call-for-dental-practices |
+| `200` | https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/ |
+
+Cloudflare URLs were additionally checked:
+
+| Status | URL |
+| --- | --- |
+| `200` | https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/ |
+| `200` | https://developers.cloudflare.com/agents/runtime/lifecycle/ |
+
+## 8. Reproduction
+
+```bash
+cd "/home/aj/Desktop/final ai receptionists/dentist"
+npm run verify
+npm run build:release
+npm run demo
+```
+
+For deterministic scenario timing, the demo accepts `DEMO_NOW`; per-scenario clocks are embedded in specialty metadata for the massage time-window build.

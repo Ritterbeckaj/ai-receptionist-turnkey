@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="Live credential-free demo of Veterinary Overflow & Triage Receptionist." />
+  <title>Veterinary Overflow & Triage Receptionist — Live Demo</title>
+  <link rel="stylesheet" href="/demo.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">AI</span><span>Front Desk Systems</span></div>
+    <div class="topbar-meta">
+      <span class="pill">Credential-free demo</span>
+      <a href="/api/health">API health</a>
+      <a href="/api/integrations">Integration map</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Live product demonstration</p>
+        <h1>The front desk that never misses a call.</h1>
+        <p class="lede">Web chat, missed-call text-back, 24/7 voice, live booking, CRM sync and call summaries — configured for the way your practice actually works.</p>
+        <div class="hero-actions">
+          <button id="run-trojan" class="btn primary">Run the live demo</button>
+          <button id="reveal-toggle" class="btn ghost">Reveal what happened</button>
+        </div>
+        <p class="microcopy">The chat looks ordinary. The backstage panel shows the work the receptionist already performed: lead capture, CRM payload, booking hold, SMS and escalation.</p>
+      </div>
+      <div class="hero-card">
+        <div class="hero-card-head"><span class="status-dot"></span> Live session <strong id="session-label">demo-session</strong></div>
+        <div class="metric-grid">
+          <div><span id="metric-messages">0</span><small>turns</small></div>
+          <div><span id="metric-events">0</span><small>back-office events</small></div>
+          <div><span id="metric-jobs">0</span><small>queued jobs</small></div>
+        </div>
+        <div class="provider-line" id="provider-line">Providers: loading…</div>
+      </div>
+    </section>
+
+    <section class="specialty-strip" id="specialty-section">
+      <div class="specialty-intro">
+        <p class="eyebrow">Specialty configuration</p>
+        <h2 id="specialty-title">Loading specialty…</h2>
+        <p id="specialty-focus"></p>
+      </div>
+      <div class="specialty-grid">
+        <div><h3>Capacity</h3><dl id="specialty-capacity"></dl></div>
+        <div><h3>Hooks</h3><p id="specialty-hooks"></p></div>
+        <div><h3>KPIs</h3><ul id="specialty-kpis"></ul></div>
+        <div><h3>References</h3><ul id="specialty-refs"></ul></div>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <div class="panel chat-panel">
+        <div class="panel-head">
+          <div><h2>Front desk chat</h2><p>Try a real question. Nothing leaves this machine.</p></div>
+          <div class="selectors">
+            <select id="vertical" aria-label="Industry"></select>
+            <select id="tier" aria-label="Package"></select>
+          </div>
+        </div>
+
+        <div id="transcript" class="transcript" aria-live="polite">
+          <div class="bubble agent">Hi, this is the A.I. front desk. Ask about hours, pricing, insurance or booking — or run the full demo.</div>
+        </div>
+
+        <form id="chat-form" class="chat-form">
+          <input id="message" autocomplete="off" placeholder="Ask the front desk something…" aria-label="Message" />
+          <button class="btn primary" type="submit">Send</button>
+        </form>
+        <div class="quick-prompts">
+          <button data-prompt="Do you take insurance?">Insurance</button>
+          <button data-prompt="Can I book a cleaning tomorrow at 10am?">Book appointment</button>
+          <button data-prompt="My name is Jordan Lee, email jordan@example.com">Leave contact details</button>
+          <button data-prompt="I have swelling and a fever">Urgent escalation</button>
+        </div>
+      </div>
+
+      <aside id="backstage" class="panel backstage" aria-label="Backstage event reveal">
+        <div class="panel-head">
+          <div><h2>Backstage</h2><p>The work behind one answer.</p></div>
+          <button id="clear-events" class="btn tiny">Clear</button>
+        </div>
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="events">Events</button>
+          <button class="tab" data-tab="jobs">Integrations</button>
+          <button class="tab" data-tab="summary">Call summary</button>
+        </div>
+        <div id="tab-events" class="tab-body active"><p class="empty">Run a message to see the event ledger.</p></div>
+        <div id="tab-jobs" class="tab-body"><p class="empty">Provider calls appear here as dry-run jobs.</p></div>
+        <div id="tab-summary" class="tab-body"><p class="empty">Use the voice simulation to generate a call summary.</p></div>
+        <button id="voice-call" class="btn voice">Simulate 24/7 voice call</button>
+      </aside>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div><p class="eyebrow">Commercial package</p><h2>Three tiers, one deployment</h2></div>
+        <p>Setup fees and monthly retainers are for a done-for-you service, not a software license. Every tier uses the same Worker, Agent SDK and integration boundary.</p>
+      </div>
+      <div id="pricing" class="pricing-grid"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div><p class="eyebrow">Universal integration architecture</p><h2>One canonical job, any provider</h2></div>
+        <p>Inbound webhooks are verified, normalized and queued. Outbound jobs are delivered by adapters. Swapping Twilio for Telnyx, or a generic CRM webhook for Salesforce, never changes the receptionist core.</p>
+      </div>
+      <div id="integration-map" class="integration-map"></div>
+    </section>
+
+    <footer>
+      <span>AI Receptionist v1.0.0 · Local demo · No real phone numbers contacted</span>
+      <span>Deterministic core · Cloudflare Agents SDK · Workers AI · D1 · Queues</span>
+    </footer>
+  </main>
+  <script src="/demo.js"></script>
+</body>
+</html>
