@@ -53,7 +53,7 @@ Cut hold-out times and front-desk burnout by resolving hours, directions, insura
 | I have chest pain and cannot breathe | `clinical_escalation` | `urgent` | Safety boundary + nurse line handoff |
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/medical"
+# From this build's root directory
 npm run demo
 # open http://localhost:8787
 curl http://localhost:8787/api/specialty
@@ -89,7 +89,7 @@ The demo is deterministic and credential-free. It never sends real SMS, email, C
 ## Verification
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/medical"
+# From this build's root directory
 npm run verify
 ```
 

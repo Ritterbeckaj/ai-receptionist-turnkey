@@ -3,15 +3,15 @@
 - Version: 1.0.0
 - Specialty: `massage`
 - Archive: `ai-receptionist-massage-1.0.0.zip`
-- SHA256: `f519089e5efd0006021b63241ed3c3df46ebd7479235f8eaef8d6212158635da`
-- Files: 52
+- SHA256: `7ead56473f9321ab2a78bc69bab15535903e41b8cb32ff22d0f07aa33883c4da`
+- Files: 53
 - Deterministic mtime: `2026-11-27T00:00:00.000Z`
 - Desktop copies: `/root/Desktop/ai-receptionist-massage-1.0.0.zip`, `/home/aj/Desktop/ai-receptionist-massage-1.0.0.zip`
 
 Reproduce:
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/massage"
+# From this build's root directory
 npm run build:release
 sha256sum release/ai-receptionist-massage-1.0.0.zip
 ```

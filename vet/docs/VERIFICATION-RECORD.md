@@ -1,6 +1,6 @@
 # Verification record — Veterinary Overflow & Triage Receptionist
 
-Generated 2026-11-27 in the authorized local research environment. All commands ran under `/home/aj/Desktop/final ai receptionists/vet`.
+Generated 2026-11-27 in the authorized local research environment. All commands ran from this build's root directory.
 
 ## 1. Source integrity
 
@@ -32,10 +32,10 @@ The base suite covers 33 checks; the specialty suite covers 8 checks for hook ma
 
 ## 4. Deterministic release
 
-- Release source digest, excluding `docs/VERIFICATION-RECORD.md`, `release/`, `dist/` and `node_modules/`: `01668d930a796e91ec4f5c78c4d2d1bc410b72ef4cc1268737d731c989fe38dd`
+- Release source digest, excluding `docs/VERIFICATION-RECORD.md`, `release/`, `dist/` and `node_modules/`: `2d9c3015c73bb403154407efec85ca60db9bc38cc6cac3584b9704be51fe7918`
 - Digest method: SHA256 over sorted lines `<file-sha256>  <relative-path>\n` for every included file. Reproduce from this build root with `node ../tools/source-digest.mjs .` (the script is in the repository root and is intentionally outside the packaged archive).
 - Second consecutive `npm run build:release` matched the first build: **yes**.
-- Archive: `release/ai-receptionist-vet-1.0.0.zip` with 52 files, fixed mtime `2026-11-27T00:00:00.000Z`, sorted paths, `zip -X -D`.
+- Archive: `release/ai-receptionist-vet-1.0.0.zip` with 53 files, fixed mtime `2026-11-27T00:00:00.000Z`, sorted paths, `zip -X -D`.
 - The authoritative ZIP SHA256 and file list are recorded outside the archive in `release/HASHES.md` and `release/manifest.json`; this packaged record intentionally contains no self-referential ZIP hash. Copies are written to `release/`, `/root/Desktop` and `/home/aj/Desktop`.
 
 ## 5. Live demo smoke
@@ -98,10 +98,12 @@ Cloudflare URLs were additionally checked:
 | `200` | https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/ |
 | `200` | https://developers.cloudflare.com/agents/runtime/lifecycle/ |
 
+- `docs/DEPLOYMENT.md` is packaged in this archive and covers deployment for all five receptionists.
+
 ## 8. Reproduction
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/vet"
+# From this build's root directory
 npm run verify
 npm run build:release
 npm run demo

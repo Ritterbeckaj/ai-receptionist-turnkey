@@ -102,7 +102,7 @@ const record = `# Veterinary Overflow & Triage Receptionist — Release Hash Rec
 Reproduce:
 
 \`\`\`bash
-cd "/home/aj/Desktop/final ai receptionists/vet"
+# From this build's root directory
 npm run build:release
 sha256sum release/${archiveName}
 \`\`\`

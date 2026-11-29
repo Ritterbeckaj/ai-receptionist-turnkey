@@ -7,8 +7,8 @@
     "/root/Desktop/ai-receptionist-dentist-1.0.0.zip",
     "/home/aj/Desktop/ai-receptionist-dentist-1.0.0.zip"
   ],
-  "sha256": "c94ff749b3b9998d4e4b5217395d901e3f5879c57cdd6650ff8055f12c1261f3",
-  "fileCount": 52,
+  "sha256": "7ae8151cf15ea658baaa74cec85e8e5dd3161e520ec39173bcf82f2281ab831a",
+  "fileCount": 53,
   "files": [
     ".dev.vars.example",
     ".gitignore",
@@ -21,6 +21,7 @@
     "deploy/terraform/main.tf",
     "deploy/terraform/terraform.tfvars.example",
     "docker-compose.yml",
+    "docs/DEPLOYMENT.md",
     "docs/HOOK-MAP.md",
     "docs/SPECIALTY-DESIGN.md",
     "docs/VERIFICATION-RECORD.md",

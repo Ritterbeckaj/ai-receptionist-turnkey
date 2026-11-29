@@ -3,15 +3,15 @@
 - Version: 1.0.0
 - Specialty: `dentist`
 - Archive: `ai-receptionist-dentist-1.0.0.zip`
-- SHA256: `c94ff749b3b9998d4e4b5217395d901e3f5879c57cdd6650ff8055f12c1261f3`
-- Files: 52
+- SHA256: `7ae8151cf15ea658baaa74cec85e8e5dd3161e520ec39173bcf82f2281ab831a`
+- Files: 53
 - Deterministic mtime: `2026-11-27T00:00:00.000Z`
 - Desktop copies: `/root/Desktop/ai-receptionist-dentist-1.0.0.zip`, `/home/aj/Desktop/ai-receptionist-dentist-1.0.0.zip`
 
 Reproduce:
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/dentist"
+# From this build's root directory
 npm run build:release
 sha256sum release/ai-receptionist-dentist-1.0.0.zip
 ```

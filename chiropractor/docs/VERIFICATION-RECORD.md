@@ -1,6 +1,6 @@
 # Verification record — Chiropractic Recurring Care Receptionist
 
-Generated 2026-11-27 in the authorized local research environment. All commands ran under `/home/aj/Desktop/final ai receptionists/chiropractor`.
+Generated 2026-11-27 in the authorized local research environment. All commands ran from this build's root directory.
 
 ## 1. Source integrity
 
@@ -32,10 +32,10 @@ The base suite covers 33 checks; the specialty suite covers 8 checks for hook ma
 
 ## 4. Deterministic release
 
-- Release source digest, excluding `docs/VERIFICATION-RECORD.md`, `release/`, `dist/` and `node_modules/`: `50a11cbadb1c92326c758fe136fcc48fa20e0ce507314b8daf403f25ad1708c4`
+- Release source digest, excluding `docs/VERIFICATION-RECORD.md`, `release/`, `dist/` and `node_modules/`: `399db41ee0bedcaf029f24882e6d029165af3a5111d792579c0b6faae4a37638`
 - Digest method: SHA256 over sorted lines `<file-sha256>  <relative-path>\n` for every included file. Reproduce from this build root with `node ../tools/source-digest.mjs .` (the script is in the repository root and is intentionally outside the packaged archive).
 - Second consecutive `npm run build:release` matched the first build: **yes**.
-- Archive: `release/ai-receptionist-chiropractor-1.0.0.zip` with 52 files, fixed mtime `2026-11-27T00:00:00.000Z`, sorted paths, `zip -X -D`.
+- Archive: `release/ai-receptionist-chiropractor-1.0.0.zip` with 53 files, fixed mtime `2026-11-27T00:00:00.000Z`, sorted paths, `zip -X -D`.
 - The authoritative ZIP SHA256 and file list are recorded outside the archive in `release/HASHES.md` and `release/manifest.json`; this packaged record intentionally contains no self-referential ZIP hash. Copies are written to `release/`, `/root/Desktop` and `/home/aj/Desktop`.
 
 ## 5. Live demo smoke
@@ -98,10 +98,12 @@ Cloudflare URLs were additionally checked:
 | `200` | https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/ |
 | `200` | https://developers.cloudflare.com/agents/runtime/lifecycle/ |
 
+- `docs/DEPLOYMENT.md` is packaged in this archive and covers deployment for all five receptionists.
+
 ## 8. Reproduction
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/chiropractor"
+# From this build's root directory
 npm run verify
 npm run build:release
 npm run demo

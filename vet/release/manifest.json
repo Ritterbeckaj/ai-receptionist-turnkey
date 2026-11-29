@@ -7,8 +7,8 @@
     "/root/Desktop/ai-receptionist-vet-1.0.0.zip",
     "/home/aj/Desktop/ai-receptionist-vet-1.0.0.zip"
   ],
-  "sha256": "30fd6b9f4ad13055485bbf8e243fea68cf50cdc9fb7afc9de2577be0a4e65932",
-  "fileCount": 52,
+  "sha256": "cb0c99c8d6015db0620baf932abc54c1954fc546a87308eb8816a755526550b6",
+  "fileCount": 53,
   "files": [
     ".dev.vars.example",
     ".gitignore",
@@ -21,6 +21,7 @@
     "deploy/terraform/main.tf",
     "deploy/terraform/terraform.tfvars.example",
     "docker-compose.yml",
+    "docs/DEPLOYMENT.md",
     "docs/HOOK-MAP.md",
     "docs/SPECIALTY-DESIGN.md",
     "docs/VERIFICATION-RECORD.md",

@@ -52,7 +52,7 @@ Capture impulsive 8 PM+ and Sunday-morning bookings while no one is at the desk.
 | Do you have a gift card option? | `gift_card_faq` | `normal` | Gift-card FAQ deflected |
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/massage"
+# From this build's root directory
 npm run demo
 # open http://localhost:8787
 curl http://localhost:8787/api/specialty
@@ -89,7 +89,7 @@ The demo is deterministic and credential-free. It never sends real SMS, email, C
 ## Verification
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/massage"
+# From this build's root directory
 npm run verify
 ```
 

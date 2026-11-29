@@ -1,6 +1,6 @@
 # Final release reconciliation note — 2026-11-28
 
-This file is outside the five build roots. It is not packaged in any archive and does not affect the required 52-file archive count. It records the final reconciliation after the documentation audit, source freeze, verification rerun, and deterministic release rebuild.
+This file is outside the five build roots. It is not packaged in any archive and does not affect the required 53-file archive count. It records the final reconciliation after the documentation audit, source freeze, verification rerun, and deterministic release rebuild.
 
 ## Final authoritative archives
 
@@ -8,11 +8,11 @@ All five archives were rebuilt twice from the frozen tree. Consecutive `npm run 
 
 | Build | Final SHA256 | Files | Source digest |
 | --- | --- | --- | --- |
-| dentist | `c94ff749b3b9998d4e4b5217395d901e3f5879c57cdd6650ff8055f12c1261f3` | 52 | `3277ac39e909c9eca7b2f8d6dafef3e884c3ad0604d931db99c39a9b9ac69619` |
-| chiropractor | `27a7055f002603a1fe7ab777bbb6d08f3ddf38975d23341a63569be1a0242b94` | 52 | `50a11cbadb1c92326c758fe136fcc48fa20e0ce507314b8daf403f25ad1708c4` |
-| vet | `30fd6b9f4ad13055485bbf8e243fea68cf50cdc9fb7afc9de2577be0a4e65932` | 52 | `01668d930a796e91ec4f5c78c4d2d1bc410b72ef4cc1268737d731c989fe38dd` |
-| massage | `f519089e5efd0006021b63241ed3c3df46ebd7479235f8eaef8d6212158635da` | 52 | `514f02ad49c55f6e8cd8c730716439818573fe772285d7045362e26f4c60f7fa` |
-| medical | `13a322e3d9c405e2371fbce9169afe9660cf811eaefae8057e45245d6a134d1e` | 52 | `3b95ca6eb8643463997b7dbe8831c20669730c5c0b606586bb6e357c913d4a0d` |
+| dentist | `7ae8151cf15ea658baaa74cec85e8e5dd3161e520ec39173bcf82f2281ab831a` | 53 | `b0d4e2014af536a6c965a47c262616a18558c86b96ecb2a7f0db7338427b4e9b` |
+| chiropractor | `d9ab6231556eb39477f38ff235b6b880310fea8ff012a1655cfcee9bf5280024` | 53 | `399db41ee0bedcaf029f24882e6d029165af3a5111d792579c0b6faae4a37638` |
+| vet | `cb0c99c8d6015db0620baf932abc54c1954fc546a87308eb8816a755526550b6` | 53 | `2d9c3015c73bb403154407efec85ca60db9bc38cc6cac3584b9704be51fe7918` |
+| massage | `7ead56473f9321ab2a78bc69bab15535903e41b8cb32ff22d0f07aa33883c4da` | 53 | `0a2942d10a72ef3e9fc350e946c89ee2e633925469c700102e1faa1203dfe508` |
+| medical | `3ccf128540e63bd3475d1f2aaea3ddf6ee43552cfb89388df4da185790ce61c6` | 53 | `883ddfad5b9bd9b656dfb1f275c88ccb5328903211945834492a5e14f77eb9ff` |
 
 The archive hash is authoritative only in `<build>/release/HASHES.md`, `<build>/release/manifest.json`, the parent `README.md`, and the Desktop hash records. No self-referential ZIP hash is stored inside a packaged `docs/VERIFICATION-RECORD.md`.
 
@@ -41,11 +41,12 @@ The script collects all files except `docs/VERIFICATION-RECORD.md`, `release/`, 
 Each build passed the same sequence with isolated specialty test ports:
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/<build>"
+# From the repository root
+cd <build>   # dentist | chiropractor | vet | massage | medical
 SPECIALTY_TEST_PORT=<8810..8814> npm run verify
 ```
 
-Observed for all five: `Syntax OK: 27 ES modules checked`, `Config OK`, `33 checks passed`, `8 checks passed`, Wrangler dry-run success, and a 52-file deterministic release. Full logs are at `/tmp/opencode/receptionist-verify-<build>.log` and `/tmp/opencode/receptionist-release2-<build>.log` in the authorized lab.
+Observed for all five: `Syntax OK: 27 ES modules checked`, `Config OK`, `33 checks passed`, `8 checks passed`, Wrangler dry-run success, and a 53-file deterministic release. Full logs are at `/tmp/opencode/receptionist-verify-<build>.log` and `/tmp/opencode/receptionist-release2-<build>.log` in the authorized lab.
 
 ## Canonical base
 
@@ -54,3 +55,10 @@ Observed for all five: `Syntax OK: 27 ES modules checked`, `Config OK`, `33 chec
 ## External-source caveats
 
 All 21 unique documentation URLs returned HTTP 200. Two references still serve generic pages rather than their titled articles: Badger Booking and Pryme Practice. They remain listed because `src/specialty.mjs` lists them, but no numeric claim is attributed to them. Chiropractic, dental and massage figures in docs are now labeled as planning bands or explicitly attributed to the fetched source text.
+
+## Documentation portability and deployment guide (2026-11-29)
+
+- Removed the machine-specific `cd "/home/aj/Desktop/final ai receptionists/<build>"` instructions from all five build READMEs, verification records and release-hash templates. Reproduction commands now say "from this build's root directory" or "from the repository root".
+- Added `docs/DEPLOYMENT.md` to the repository and to every release ZIP. It covers all five receptionists in one guide: build matrix, prerequisites, D1/queue/secret setup, one-click Cloudflare deployment, tenant rows, smoke tests, alternative platform manifests and rollback.
+- Rebuilt all five archives twice from the updated tree. Each now contains 53 files, and the two consecutive builds produced identical SHA256 values. `release/HASHES.md`, `release/manifest.json`, the parent README and this note were reconciled to the final hashes and source digests.
+- A locally generated `demos/` directory holds one credential-free demo per specialty plus `demos/SETUP.md`; it is outside the release archives.

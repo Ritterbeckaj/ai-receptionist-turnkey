@@ -50,7 +50,7 @@ High-value emergency triage and new-patient booking; cited sources put conservat
 | Do you take insurance? | `insurance_faq` | `normal` | FAQ answered from approved vertical pack |
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/dentist"
+# From this build's root directory
 npm run demo
 # open http://localhost:8787
 curl http://localhost:8787/api/specialty
@@ -87,7 +87,7 @@ Note: `newPatientLtvFloorUsd` is a conservative booking threshold from `src/spec
 ## Verification
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/dentist"
+# From this build's root directory
 npm run verify
 ```
 

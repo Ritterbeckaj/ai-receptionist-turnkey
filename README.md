@@ -27,7 +27,8 @@ See each build's `docs/HOOK-MAP.md` and `docs/SPECIALTY-DESIGN.md` for the exact
 Every build passed the same final sequence:
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/<build>"
+# From the repository root
+cd <build>   # dentist | chiropractor | vet | massage | medical
 npm run verify
 ```
 
@@ -39,17 +40,22 @@ npm run verify
 
 | Build | Release ZIP | SHA256 |
 | --- | --- | --- |
-| dentist | `dentist/release/ai-receptionist-dentist-1.0.0.zip` | `c94ff749b3b9998d4e4b5217395d901e3f5879c57cdd6650ff8055f12c1261f3` |
-| chiropractor | `chiropractor/release/ai-receptionist-chiropractor-1.0.0.zip` | `27a7055f002603a1fe7ab777bbb6d08f3ddf38975d23341a63569be1a0242b94` |
-| vet | `vet/release/ai-receptionist-vet-1.0.0.zip` | `30fd6b9f4ad13055485bbf8e243fea68cf50cdc9fb7afc9de2577be0a4e65932` |
-| massage | `massage/release/ai-receptionist-massage-1.0.0.zip` | `f519089e5efd0006021b63241ed3c3df46ebd7479235f8eaef8d6212158635da` |
-| medical | `medical/release/ai-receptionist-medical-1.0.0.zip` | `13a322e3d9c405e2371fbce9169afe9660cf811eaefae8057e45245d6a134d1e` |
+| dentist | `dentist/release/ai-receptionist-dentist-1.0.0.zip` | `7ae8151cf15ea658baaa74cec85e8e5dd3161e520ec39173bcf82f2281ab831a` |
+| chiropractor | `chiropractor/release/ai-receptionist-chiropractor-1.0.0.zip` | `d9ab6231556eb39477f38ff235b6b880310fea8ff012a1655cfcee9bf5280024` |
+| vet | `vet/release/ai-receptionist-vet-1.0.0.zip` | `cb0c99c8d6015db0620baf932abc54c1954fc546a87308eb8816a755526550b6` |
+| massage | `massage/release/ai-receptionist-massage-1.0.0.zip` | `7ead56473f9321ab2a78bc69bab15535903e41b8cb32ff22d0f07aa33883c4da` |
+| medical | `medical/release/ai-receptionist-medical-1.0.0.zip` | `3ccf128540e63bd3475d1f2aaea3ddf6ee43552cfb89388df4da185790ce61c6` |
 
 These values mirror the final `release/HASHES.md` and `release/manifest.json` files. Documentation corrections were reconciled and all five archives were rebuilt twice with identical hashes; details are in `docs/RECONCILIATION-NOTE.md`.
 
 Canonical base source hash excluding `VERIFICATION-RECORD.md`: `380903b6408692a6ac6a3d7ea87c56719ba1172117b0bde7c80ec2b14d96b01e`.
 
 Cloudflare hook signatures were checked against the official Agents voice and lifecycle documentation. Every niche and Cloudflare reference URL returned HTTP 200 during verification. Exact evidence is in each `docs/VERIFICATION-RECORD.md`.
+
+## Deployment and demos
+
+- `docs/DEPLOYMENT.md` is included in every release ZIP and covers all five builds: prerequisites, D1 queue and secret setup, one-click Cloudflare deployment, tenant rows, smoke tests, alternative platform manifests and rollback.
+- `demos/` (generated locally in the delivery copy) holds one runnable demo per specialty plus `demos/SETUP.md`. It is credential-free and does not contact any provider. Regenerate it with `node tools/make-demos.mjs /home/aj/Desktop/ai/demos`.
 
 ## Live demo endpoints
 

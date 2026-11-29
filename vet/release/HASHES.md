@@ -3,15 +3,15 @@
 - Version: 1.0.0
 - Specialty: `vet`
 - Archive: `ai-receptionist-vet-1.0.0.zip`
-- SHA256: `30fd6b9f4ad13055485bbf8e243fea68cf50cdc9fb7afc9de2577be0a4e65932`
-- Files: 52
+- SHA256: `cb0c99c8d6015db0620baf932abc54c1954fc546a87308eb8816a755526550b6`
+- Files: 53
 - Deterministic mtime: `2026-11-27T00:00:00.000Z`
 - Desktop copies: `/root/Desktop/ai-receptionist-vet-1.0.0.zip`, `/home/aj/Desktop/ai-receptionist-vet-1.0.0.zip`
 
 Reproduce:
 
 ```bash
-cd "/home/aj/Desktop/final ai receptionists/vet"
+# From this build's root directory
 npm run build:release
 sha256sum release/ai-receptionist-vet-1.0.0.zip
 ```

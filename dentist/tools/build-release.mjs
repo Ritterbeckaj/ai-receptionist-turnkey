@@ -102,7 +102,7 @@ const record = `# Dental Emergency & New Patient Receptionist — Release Hash R
 Reproduce:
 
 \`\`\`bash
-cd "/home/aj/Desktop/final ai receptionists/dentist"
+# From this build's root directory
 npm run build:release
 sha256sum release/${archiveName}
 \`\`\`
