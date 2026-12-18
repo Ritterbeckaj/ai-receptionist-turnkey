@@ -30,7 +30,7 @@
         <p class="microcopy">The chat looks ordinary. The backstage panel shows the work the receptionist already performed: lead capture, CRM payload, booking hold, SMS and escalation.</p>
       </div>
       <div class="hero-card">
-        <div class="hero-card-head"><span class="status-dot"></span> Live session <strong id="session-label">demo-session</strong></div>
+        <div class="hero-card-head"><span class="status-dot"></span> Live session <strong id="session-label">live-demo</strong></div>
         <div class="metric-grid">
           <div><span id="metric-messages">0</span><small>turns</small></div>
           <div><span id="metric-events">0</span><small>back-office events</small></div>
@@ -64,7 +64,7 @@
           </div>
         </div>
 
-        <div id="transcript" class="transcript" aria-live="polite">
+        <div id="transcript" class="transcript" aria-live="polite" aria-label="Chat transcript" tabindex="0">
           <div class="bubble agent">Hi, this is the A.I. front desk. Ask about hours, pricing, insurance or booking — or run the full demo.</div>
         </div>
 
@@ -80,19 +80,19 @@
         </div>
       </div>
 
-      <aside id="backstage" class="panel backstage" aria-label="Backstage event reveal">
+      <aside id="backstage" class="panel backstage hidden-details" aria-label="Backstage event reveal">
         <div class="panel-head">
           <div><h2>Backstage</h2><p>The work behind one answer.</p></div>
           <button id="clear-events" class="btn tiny">Clear</button>
         </div>
-        <div class="tabs" role="tablist">
-          <button class="tab active" data-tab="events">Events</button>
-          <button class="tab" data-tab="jobs">Integrations</button>
-          <button class="tab" data-tab="summary">Call summary</button>
+        <div class="tabs" role="tablist" aria-label="Backstage views">
+          <button class="tab active" id="tab-btn-events" role="tab" aria-selected="true" aria-controls="tab-events" data-tab="events">Events</button>
+          <button class="tab" id="tab-btn-jobs" role="tab" aria-selected="false" aria-controls="tab-jobs" tabindex="-1" data-tab="jobs">Integrations</button>
+          <button class="tab" id="tab-btn-summary" role="tab" aria-selected="false" aria-controls="tab-summary" tabindex="-1" data-tab="summary">Call summary</button>
         </div>
-        <div id="tab-events" class="tab-body active"><p class="empty">Run a message to see the event ledger.</p></div>
-        <div id="tab-jobs" class="tab-body"><p class="empty">Provider calls appear here as dry-run jobs.</p></div>
-        <div id="tab-summary" class="tab-body"><p class="empty">Use the voice simulation to generate a call summary.</p></div>
+        <div id="tab-events" class="tab-body active" role="tabpanel" aria-labelledby="tab-btn-events" tabindex="0"><p class="empty">Run a message to see the event ledger.</p></div>
+        <div id="tab-jobs" class="tab-body" role="tabpanel" aria-labelledby="tab-btn-jobs" tabindex="0"><p class="empty">Provider calls appear here as dry-run jobs.</p></div>
+        <div id="tab-summary" class="tab-body" role="tabpanel" aria-labelledby="tab-btn-summary" tabindex="0"><p class="empty">Use the voice simulation to generate a call summary.</p></div>
         <button id="voice-call" class="btn voice">Simulate 24/7 voice call</button>
       </aside>
     </section>

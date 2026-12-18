@@ -82,15 +82,23 @@ function absorb(result) {
   renderEvents(); renderJobs(); renderSummary(); updateMetrics();
 }
 
-function activateTab(name) {
-  document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
+function activateTab(name, focus = false) {
+  document.querySelectorAll(".tab").forEach((tab) => {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    if (active && focus) tab.focus();
+  });
   document.querySelectorAll(".tab-body").forEach((body) => body.classList.toggle("active", body.id === `tab-${name}`));
 }
 
 function reveal() {
   state.revealed = true;
   $("#backstage").classList.remove("hidden-details");
-  $("#reveal-toggle").textContent = "Backstage revealed";
+  const toggle = $("#reveal-toggle");
+  toggle.textContent = "Backstage revealed";
+  toggle.disabled = true;
   activateTab("events");
 }
 
@@ -146,25 +154,43 @@ function renderSpecialty(meta) {
 }
 
 async function loadMetadata() {
-  const [health, verticals, tiers, integrations, specialty] = await Promise.all([
-    api("/api/health"), api("/api/verticals"), api("/api/tiers"), api("/api/integrations"), api("/api/specialty"),
+  const results = await Promise.all([
+    api("/api/health").catch(() => null),
+    api("/api/verticals").catch(() => null),
+    api("/api/tiers").catch(() => null),
+    api("/api/integrations").catch(() => null),
+    api("/api/specialty").catch(() => null),
   ]);
-  state.verticals = verticals.verticals;
-  state.tiers = tiers.tiers;
-  $("#vertical").innerHTML = state.verticals.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join("");
-  $("#tier").innerHTML = state.tiers.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === "pro" ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("");
-  renderSpecialty(specialty);
-  $("#provider-line").textContent = `Providers: ${Object.entries(health.providers || {}).map(([key, value]) => `${key}=${value}`).join(" · ")}`;
-  $("#pricing").innerHTML = state.tiers.map((tier, index) => `
+  const [health, verticals, tiers, integrations, specialty] = results;
+  const failed = ["health", "verticals", "tiers", "integrations", "specialty"].filter((_, index) => results[index] === null);
+  if (verticals) {
+    state.verticals = verticals.verticals;
+    $("#vertical").innerHTML = state.verticals.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join("");
+  }
+  if (tiers) {
+    state.tiers = tiers.tiers;
+    $("#tier").innerHTML = state.tiers.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === "pro" ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("");
+    $("#pricing").innerHTML = state.tiers.map((tier, index) => `
     <article class="price-card ${index === 1 ? "featured" : ""}">
       <h3>${escapeHtml(tier.name)}</h3>
       <div class="price">${escapeHtml(tier.setup)} setup</div>
-      <div class="retainer">${escapeHtml(tier.retainer)} retainer · ${escapeHtml(tier.target || "")}</div>
+      <div class="retainer">${escapeHtml(tier.retainer)} retainer${tier.target ? ` · ${escapeHtml(tier.target)}` : ""}</div>
       <ul>${(tier.features || []).map((feature) => `<li>${escapeHtml(String(feature).replaceAll("_", " "))}</li>`).join("")}</ul>
     </article>`).join("");
-  $("#integration-map").innerHTML = integrations.adapters.map((adapter) => `
+  }
+  if (specialty) renderSpecialty(specialty);
+  if (health) {
+    $("#provider-line").textContent = `Providers: ${Object.entries(health.providers || {}).map(([key, value]) => `${key}=${value}`).join(" · ")}`;
+  }
+  if (integrations) {
+    $("#integration-map").innerHTML = integrations.adapters.map((adapter) => `
     <div class="adapter"><strong>${escapeHtml(adapter.id)}</strong><span>${escapeHtml(adapter.capability)} · ${escapeHtml(adapter.direction)}</span>
     <p>${escapeHtml(adapter.notes)}</p><p>${escapeHtml(adapter.route)}</p></div>`).join("");
+  }
+  if (failed.length > 0) {
+    $("#provider-line").textContent = "Providers: unavailable";
+    bubble("system", `Some live data could not load (${failed.join(", ")}); the rest of the demo still works.`);
+  }
 }
 
 async function runTrojan() {
@@ -205,14 +231,40 @@ document.querySelector(".quick-prompts").addEventListener("click", (event) => {
   const button = event.target.closest("[data-prompt]");
   if (button) sendMessage(button.dataset.prompt);
 });
-$("#run-trojan").addEventListener("click", runTrojan);
+async function withBusy(button, task) {
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await task();
+  } catch (error) {
+    bubble("system", `Something went wrong: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("#run-trojan").addEventListener("click", (event) => withBusy(event.currentTarget, runTrojan));
 $("#reveal-toggle").addEventListener("click", reveal);
-$("#voice-call").addEventListener("click", simulateVoice);
-$("#clear-events").addEventListener("click", async () => {
+$("#voice-call").addEventListener("click", (event) => withBusy(event.currentTarget, simulateVoice));
+$("#clear-events").addEventListener("click", (event) => withBusy(event.currentTarget, async () => {
   await api("/api/admin/clear", { method: "POST", body: "{}" });
   state.events = []; state.jobs = []; state.summary = null;
   renderEvents(); renderJobs(); renderSummary(); updateMetrics();
-});
+}));
 document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => activateTab(tab.dataset.tab)));
+const tablist = document.querySelector('[role="tablist"]');
+tablist?.addEventListener("keydown", (event) => {
+  const tabs = [...tablist.querySelectorAll(".tab")];
+  const current = tabs.findIndex((tab) => tab.classList.contains("active"));
+  let next = -1;
+  if (event.key === "ArrowRight") next = (current + 1) % tabs.length;
+  else if (event.key === "ArrowLeft") next = (current - 1 + tabs.length) % tabs.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = tabs.length - 1;
+  if (next >= 0) {
+    event.preventDefault();
+    activateTab(tabs[next].dataset.tab, true);
+  }
+});
 
 loadMetadata().catch((error) => bubble("system", `Could not load metadata: ${error.message}`));

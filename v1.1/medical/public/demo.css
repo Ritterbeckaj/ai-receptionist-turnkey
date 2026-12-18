@@ -70,7 +70,7 @@ select, input {
   border: 1px solid var(--line); background: #fff; color: var(--ink);
   border-radius: 9px; padding: 9px 11px; font: inherit; font-size: 13px;
 }
-select:focus, input:focus, button:focus-visible { outline: 2px solid rgba(15,118,110,.35); outline-offset: 2px; }
+select:focus, input:focus, button:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
 .transcript { height: 390px; overflow-y: auto; padding: 22px 20px; display: flex; flex-direction: column; gap: 10px; background: linear-gradient(180deg,#fffdf8,#fbf8f1); }
 .bubble { max-width: 80%; padding: 11px 14px; border-radius: 14px; font-size: 14px; white-space: pre-wrap; animation: pop .2s ease-out; }
 .bubble.agent { align-self: flex-start; background: #fff; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
