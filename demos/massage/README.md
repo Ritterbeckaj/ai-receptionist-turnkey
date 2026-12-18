@@ -109,7 +109,7 @@ npm run verify
 npm run build:release
 ```
 
-v1.1 observed results: `27 ES modules checked`, config checks including `migrations/0002_v1_1.sql`, `59 base checks passed`, `8 specialty checks passed`, Wrangler dry-run success with 13 entries (7 bindings plus 6 environment variables), and a 54-file deterministic release built twice with identical SHA256 values. Exact evidence is in `docs/VERIFICATION-RECORD.md`.
+v1.1 observed results: `27 ES modules checked`, config checks including `migrations/0002_v1_1.sql`, `72 base checks passed`, `8 specialty checks passed`, Wrangler dry-run success with 14 entries (7 bindings plus 7 environment variables), and a 54-file deterministic release built twice with identical SHA256 values. Exact evidence is in `docs/VERIFICATION-RECORD.md`.
 
 ## References
 

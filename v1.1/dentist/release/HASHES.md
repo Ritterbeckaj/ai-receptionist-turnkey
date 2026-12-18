@@ -3,7 +3,7 @@
 - Version: 1.1.0
 - Vertical: `dental`
 - Archive: `ai-receptionist-dentist-1.1.0.zip`
-- SHA256: `942e39d85e0d0a1a14d3b86d4d66b88a484a95c8dd48e8ee57ffd7fb25662172`
+- SHA256: `622f18827394319215b0fc28fd9efc097938fad1cee3c5ca61d6ee6032e92d0c`
 - Files: 54
 - Deterministic mtime: `2026-11-28T00:00:00.000Z`
 - External copies: none; this release is self-contained under v1.1/

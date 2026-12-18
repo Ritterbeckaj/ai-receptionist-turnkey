@@ -21,7 +21,7 @@ Generated 2026-11-29 in the authorized local research environment after the revi
 Syntax OK: 27 ES modules checked
 Config OK: package.json, wrangler.jsonc, schema.sql, migrations/0001_initial.sql, migrations/0002_v1_1.sql
 71 checks passed
-Specialty verification: Verification record — Medical Front-Desk Deflection Receptionist
+Specialty verification: Medical Front-Desk Deflection Receptionist
 8 checks passed
 > wrangler deploy --dry-run --outdir dist
 --dry-run: exiting now.
@@ -31,7 +31,7 @@ Files: 54
 
 The base suite now includes the original v1.1 hardening checks, 13 reviewer regression checks, 5–7 specialty-content regressions, 4 adversarial-sweep regressions and 2 scoped-surface regressions: live-side-effect authorization, header-only webhook tokens, constant-time comparison, D1 write-failure signaling, atomic webhook dedupe, signed escalation delivery, spoken recording consent, voice opt-out wording, timezone-aware windows, exhausted-queue handling, voice disclosure/consent/tier/job forwarding, provider-neutral telephony authorization, and deployment-template hygiene. The content, adversarial and scoped passes add tier-gate safety preservation, red-flag boundaries, FAQ accuracy, verified script claims, neutral static prompts, effective post-render vertical selection, dispatch-time opt-out, call-end consent filtering and explicit model token/time budgets. The specialty suite still covers 8 hook/scenario/service/demo checks.
 
-Wrangler dry-run reports 13 entries: 7 bindings (`RECEPTIONIST`, `PHONE_RECEPTIONIST`, `SIDE_EFFECTS`, `SIDE_EFFECTS_DLQ`, `DB`, `AI`, `ASSETS`) and 6 environment variables (`DEFAULT_VERTICAL`, `DEFAULT_TIER`, `MODEL_ID`, `AI_GATEWAY_ID`, `STT_MODEL`, `TTS_MODEL`).
+Wrangler dry-run reports 14 entries: 7 bindings (`RECEPTIONIST`, `PHONE_RECEPTIONIST`, `SIDE_EFFECTS`, `SIDE_EFFECTS_DLQ`, `DB`, `AI`, `ASSETS`) and 7 environment variables (`DEFAULT_VERTICAL`, `DEFAULT_TIER`, `MODEL_ID`, `AI_GATEWAY_ID`, `STT_MODEL`, `TTS_MODEL`, `QUEUE_MAX_RETRIES`).
 
 ## 4. Deterministic release
 

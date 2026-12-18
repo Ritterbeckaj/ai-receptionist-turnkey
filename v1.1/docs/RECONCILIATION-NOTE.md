@@ -8,11 +8,11 @@ All five archives were rebuilt twice from the frozen v1.1 tree. Consecutive `npm
 
 | Build | Final SHA256 | Files | Source digest |
 | --- | --- | --- | --- |
-| dentist | `942e39d85e0d0a1a14d3b86d4d66b88a484a95c8dd48e8ee57ffd7fb25662172` | 54 | `b86511ec7ddd38c49680d9212974bec7780ed18b875bb1754bc8fbbab14d76da` |
-| chiropractor | `bb42d18a00a56f9e46302c0cace9b71da45457251fdba109b4f7c17f25c582aa` | 54 | `d87405c26f5be813ea9f0b61472e382b70a5b94c6e8a0e29bee38330407bcca4` |
-| vet | `b7adf279e6c29db3f306c4b0d8f67fd3ef6982b63557d92069c16f5d35b10ef9` | 54 | `f7a791240630acae73138f85170b21f8a542131e7bee0ca6ceb3de1f47d84661` |
-| massage | `150e06fcc61814d35b8cccb36bee70c4f91764c2169807a49c2a62f497b09a4f` | 54 | `53f480f7a119ed8341b8e34fc6e315fab1675d73784498f672d5acd143eeb5b4` |
-| medical | `dcec9e4c5c1bc753de5638a733f0ac5f175fa20f2f5ae542b574a8a04dd9ab72` | 54 | `a468dac145d27198375dd17fa9ef5a438fd4614f7d16bbe48e6eecc745fa8a27` |
+| dentist | `622f18827394319215b0fc28fd9efc097938fad1cee3c5ca61d6ee6032e92d0c` | 54 | `b86511ec7ddd38c49680d9212974bec7780ed18b875bb1754bc8fbbab14d76da` |
+| chiropractor | `1c02525cfd9909efe4af55e2617f2f0e710ad8ca4fd4b4fb2dc09936eeaf4d65` | 54 | `d87405c26f5be813ea9f0b61472e382b70a5b94c6e8a0e29bee38330407bcca4` |
+| vet | `2722ec46287647ab7a738ef1110611840470bb0a12955df3c614562917119d41` | 54 | `f7a791240630acae73138f85170b21f8a542131e7bee0ca6ceb3de1f47d84661` |
+| massage | `96c716091171e6a819466a98b36297a52dbacdb70c42b0c856f4e12f4ccfaddd` | 54 | `53f480f7a119ed8341b8e34fc6e315fab1675d73784498f672d5acd143eeb5b4` |
+| medical | `9236b44436c9b3b70e1c0f4235e7f99c789b0f34b2a35a641c24781a7e9b6a99` | 54 | `a468dac145d27198375dd17fa9ef5a438fd4614f7d16bbe48e6eecc745fa8a27` |
 
 The archive hash is authoritative only in `<build>/release/HASHES.md`, `<build>/release/manifest.json`, the parent `README.md` and `docs/FINAL-VERIFICATION.md`. No self-referential ZIP hash is stored inside a packaged `docs/VERIFICATION-RECORD.md`.
 
@@ -58,7 +58,7 @@ cd <build>   # dentist | chiropractor | vet | massage | medical
 SPECIALTY_TEST_PORT=<8910..8914> npm run verify
 ```
 
-Observed for all five: `Syntax OK: 27 ES modules checked`, config checks including `migrations/0002_v1_1.sql`, `70 / 71 / 71 / 72 / 71 checks passed`, `8 checks passed`, Wrangler dry-run success with 13 entries, and a 54-file deterministic release. Full logs are under `/tmp/opencode/v11-review-final/` in the authorized lab.
+Observed for all five: `Syntax OK: 27 ES modules checked`, config checks including `migrations/0002_v1_1.sql`, `70 / 71 / 71 / 72 / 71 checks passed`, `8 checks passed`, Wrangler dry-run success with 14 entries, and a 54-file deterministic release. Full logs are under `/tmp/opencode/v11-review-final/` in the authorized lab.
 
 ## Preserved v1 state
 
@@ -76,4 +76,4 @@ Canonical base `/root/Desktop/ai-receptionist` also remains unchanged: source di
 
 ## External state
 
-Gumroad product descriptions, prices, published states, cloud deployments and provider credentials were not touched. `demos/` from the v1 delivery copy was intentionally not copied into v1.1; each build retains its own credential-free `npm run demo`.
+Gumroad product descriptions, prices, published states, cloud deployments and provider credentials were not touched. `demos/` is now regenerated from v1.1 (`node v1.1/tools/make-demos.mjs demos`); each build retains its own credential-free `npm run demo`.

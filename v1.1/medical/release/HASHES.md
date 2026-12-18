@@ -3,7 +3,7 @@
 - Version: 1.1.0
 - Vertical: `medical`
 - Archive: `ai-receptionist-medical-1.1.0.zip`
-- SHA256: `dcec9e4c5c1bc753de5638a733f0ac5f175fa20f2f5ae542b574a8a04dd9ab72`
+- SHA256: `9236b44436c9b3b70e1c0f4235e7f99c789b0f34b2a35a641c24781a7e9b6a99`
 - Files: 54
 - Deterministic mtime: `2026-11-28T00:00:00.000Z`
 - External copies: none; this release is self-contained under v1.1/

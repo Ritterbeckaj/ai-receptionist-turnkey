@@ -52,17 +52,17 @@ Observed for every build:
 - Syntax: `27 ES modules checked`; config includes `migrations/0002_v1_1.sql`.
 - Base suite: `70` / `71` / `71` / `72` / `71` checks passed (dentist / chiropractor / vet / massage / medical).
 - Specialty suite: `8 checks passed`.
-- Wrangler dry-run: success with 13 entries — 7 bindings (`RECEPTIONIST`, `PHONE_RECEPTIONIST`, `SIDE_EFFECTS`, `SIDE_EFFECTS_DLQ`, `DB`, `AI`, `ASSETS`) and 6 environment variables.
+- Wrangler dry-run: success with 14 entries — 7 bindings (`RECEPTIONIST`, `PHONE_RECEPTIONIST`, `SIDE_EFFECTS`, `SIDE_EFFECTS_DLQ`, `DB`, `AI`, `ASSETS`) and 7 environment variables.
 - Release: 54 files, two consecutive identical SHA256 values.
 - Demo smoke: credential-free health, specialty metadata, chat intent, voice hook trace, seeded scenarios, 404 fallback and path traversal denial all pass.
 
 | Build | Release ZIP | SHA256 |
 | --- | --- | --- |
-| dentist | `dentist/release/ai-receptionist-dentist-1.1.0.zip` | `942e39d85e0d0a1a14d3b86d4d66b88a484a95c8dd48e8ee57ffd7fb25662172` |
-| chiropractor | `chiropractor/release/ai-receptionist-chiropractor-1.1.0.zip` | `bb42d18a00a56f9e46302c0cace9b71da45457251fdba109b4f7c17f25c582aa` |
-| vet | `vet/release/ai-receptionist-vet-1.1.0.zip` | `b7adf279e6c29db3f306c4b0d8f67fd3ef6982b63557d92069c16f5d35b10ef9` |
-| massage | `massage/release/ai-receptionist-massage-1.1.0.zip` | `150e06fcc61814d35b8cccb36bee70c4f91764c2169807a49c2a62f497b09a4f` |
-| medical | `medical/release/ai-receptionist-medical-1.1.0.zip` | `dcec9e4c5c1bc753de5638a733f0ac5f175fa20f2f5ae542b574a8a04dd9ab72` |
+| dentist | `dentist/release/ai-receptionist-dentist-1.1.0.zip` | `622f18827394319215b0fc28fd9efc097938fad1cee3c5ca61d6ee6032e92d0c` |
+| chiropractor | `chiropractor/release/ai-receptionist-chiropractor-1.1.0.zip` | `1c02525cfd9909efe4af55e2617f2f0e710ad8ca4fd4b4fb2dc09936eeaf4d65` |
+| vet | `vet/release/ai-receptionist-vet-1.1.0.zip` | `2722ec46287647ab7a738ef1110611840470bb0a12955df3c614562917119d41` |
+| massage | `massage/release/ai-receptionist-massage-1.1.0.zip` | `96c716091171e6a819466a98b36297a52dbacdb70c42b0c856f4e12f4ccfaddd` |
+| medical | `medical/release/ai-receptionist-medical-1.1.0.zip` | `9236b44436c9b3b70e1c0f4235e7f99c789b0f34b2a35a641c24781a7e9b6a99` |
 
 Authoritative hashes are also in each build's `release/HASHES.md` and `release/manifest.json`. The parent-level final results are in `docs/FINAL-VERIFICATION.md` and `docs/RECONCILIATION-NOTE.md`.
 
@@ -82,5 +82,5 @@ The v1 hashes documented in `/home/aj/Desktop/ai/docs/FINAL-VERIFICATION.md` are
 
 - `docs/DEPLOYMENT.md` is packaged in each ZIP and covers all five builds, including v1.1 migration and queue steps.
 - Each build retains its `README.md`, `docs/HOOK-MAP.md`, `docs/SPECIALTY-DESIGN.md` and `docs/VERIFICATION-RECORD.md`.
-- `demos/` from the v1 delivery copy is intentionally not part of v1.1; each build still has a local credential-free `npm run demo`.
+- `demos/` is regenerated from v1.1 with `node v1.1/tools/make-demos.mjs demos`; each build also has a local credential-free `npm run demo`.
 - Gumroad products and cloud deployments were not modified.

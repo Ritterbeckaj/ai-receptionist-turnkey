@@ -32,7 +32,7 @@ for b in dentist chiropractor vet massage medical; do
 done
 ```
 
-`npm run verify` runs the syntax check, base suite (59 checks), specialty suite (8 checks), Wrangler dry-run (13 entries: 7 bindings plus 6 environment variables) and a deterministic 54-file release build. If you run several builds in parallel, give each suite its own port with `SPECIALTY_TEST_PORT=<8810..8814>`.
+`npm run verify` runs the syntax check, base suite (70-72 checks depending on the build), specialty suite (8 checks), Wrangler dry-run (14 entries: 7 bindings plus 7 environment variables) and a deterministic 54-file release build. If you run several builds in parallel, give each suite its own port with `SPECIALTY_TEST_PORT=<8810..8814>`.
 
 ## 2. Install and configure one build
 

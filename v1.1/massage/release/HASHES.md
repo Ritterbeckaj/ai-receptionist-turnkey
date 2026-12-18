@@ -3,7 +3,7 @@
 - Version: 1.1.0
 - Vertical: `massage`
 - Archive: `ai-receptionist-massage-1.1.0.zip`
-- SHA256: `150e06fcc61814d35b8cccb36bee70c4f91764c2169807a49c2a62f497b09a4f`
+- SHA256: `96c716091171e6a819466a98b36297a52dbacdb70c42b0c856f4e12f4ccfaddd`
 - Files: 54
 - Deterministic mtime: `2026-11-28T00:00:00.000Z`
 - External copies: none; this release is self-contained under v1.1/

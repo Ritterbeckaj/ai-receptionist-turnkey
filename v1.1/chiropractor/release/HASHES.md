@@ -3,7 +3,7 @@
 - Version: 1.1.0
 - Vertical: `chiropractic`
 - Archive: `ai-receptionist-chiropractor-1.1.0.zip`
-- SHA256: `bb42d18a00a56f9e46302c0cace9b71da45457251fdba109b4f7c17f25c582aa`
+- SHA256: `1c02525cfd9909efe4af55e2617f2f0e710ad8ca4fd4b4fb2dc09936eeaf4d65`
 - Files: 54
 - Deterministic mtime: `2026-11-28T00:00:00.000Z`
 - External copies: none; this release is self-contained under v1.1/

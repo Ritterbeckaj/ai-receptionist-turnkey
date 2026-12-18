@@ -37,23 +37,23 @@ The reviewer hardening pass added 13 base-suite checks in every build (46 → 59
 | Config | OK, includes `0002_v1_1.sql` | OK | OK | OK | OK |
 | Base tests | 70 passed | 71 passed | 71 passed | 72 passed | 71 passed |
 | Specialty tests | 8 passed | 8 passed | 8 passed | 8 passed | 8 passed |
-| Wrangler dry-run | 13 entries | 13 entries | 13 entries | 13 entries | 13 entries |
+| Wrangler dry-run | 14 entries | 14 entries | 14 entries | 14 entries | 14 entries |
 | Release files | 54 | 54 | 54 | 54 | 54 |
 | Deterministic rebuild | identical | identical | identical | identical | identical |
 | Demo smoke | PASS | PASS | PASS | PASS | PASS |
 | Integrity audit failure | 0 | 0 | 0 | 0 | 0 |
 
-Wrangler dry-run reports 7 bindings (`RECEPTIONIST`, `PHONE_RECEPTIONIST`, `SIDE_EFFECTS`, `SIDE_EFFECTS_DLQ`, `DB`, `AI`, `ASSETS`) and 6 environment variables (`DEFAULT_VERTICAL`, `DEFAULT_TIER`, `MODEL_ID`, `AI_GATEWAY_ID`, `STT_MODEL`, `TTS_MODEL`).
+Wrangler dry-run reports 7 bindings (`RECEPTIONIST`, `PHONE_RECEPTIONIST`, `SIDE_EFFECTS`, `SIDE_EFFECTS_DLQ`, `DB`, `AI`, `ASSETS`) and 7 environment variables (`DEFAULT_VERTICAL`, `DEFAULT_TIER`, `MODEL_ID`, `AI_GATEWAY_ID`, `STT_MODEL`, `TTS_MODEL`, `QUEUE_MAX_RETRIES`).
 
 ## Final v1.1 SHA256
 
 | Build | SHA256 | Source digest |
 | --- | --- | --- |
-| dentist | `942e39d85e0d0a1a14d3b86d4d66b88a484a95c8dd48e8ee57ffd7fb25662172` | `b86511ec7ddd38c49680d9212974bec7780ed18b875bb1754bc8fbbab14d76da` |
-| chiropractor | `bb42d18a00a56f9e46302c0cace9b71da45457251fdba109b4f7c17f25c582aa` | `d87405c26f5be813ea9f0b61472e382b70a5b94c6e8a0e29bee38330407bcca4` |
-| vet | `b7adf279e6c29db3f306c4b0d8f67fd3ef6982b63557d92069c16f5d35b10ef9` | `f7a791240630acae73138f85170b21f8a542131e7bee0ca6ceb3de1f47d84661` |
-| massage | `150e06fcc61814d35b8cccb36bee70c4f91764c2169807a49c2a62f497b09a4f` | `53f480f7a119ed8341b8e34fc6e315fab1675d73784498f672d5acd143eeb5b4` |
-| medical | `dcec9e4c5c1bc753de5638a733f0ac5f175fa20f2f5ae542b574a8a04dd9ab72` | `a468dac145d27198375dd17fa9ef5a438fd4614f7d16bbe48e6eecc745fa8a27` |
+| dentist | `622f18827394319215b0fc28fd9efc097938fad1cee3c5ca61d6ee6032e92d0c` | `b86511ec7ddd38c49680d9212974bec7780ed18b875bb1754bc8fbbab14d76da` |
+| chiropractor | `1c02525cfd9909efe4af55e2617f2f0e710ad8ca4fd4b4fb2dc09936eeaf4d65` | `d87405c26f5be813ea9f0b61472e382b70a5b94c6e8a0e29bee38330407bcca4` |
+| vet | `2722ec46287647ab7a738ef1110611840470bb0a12955df3c614562917119d41` | `f7a791240630acae73138f85170b21f8a542131e7bee0ca6ceb3de1f47d84661` |
+| massage | `96c716091171e6a819466a98b36297a52dbacdb70c42b0c856f4e12f4ccfaddd` | `53f480f7a119ed8341b8e34fc6e315fab1675d73784498f672d5acd143eeb5b4` |
+| medical | `9236b44436c9b3b70e1c0f4235e7f99c789b0f34b2a35a641c24781a7e9b6a99` | `a468dac145d27198375dd17fa9ef5a438fd4614f7d16bbe48e6eecc745fa8a27` |
 
 Source digest method: from each build root, `node ../tools/source-digest.mjs .`; it excludes `docs/VERIFICATION-RECORD.md`, `release/`, `dist/`, `node_modules/` and `.git/`.
 
