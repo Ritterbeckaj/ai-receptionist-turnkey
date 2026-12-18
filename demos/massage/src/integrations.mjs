@@ -21,11 +21,13 @@ function base64ToBytes(value) {
 }
 
 export function safeEqual(left, right) {
-  const a = String(left || "");
-  const b = String(right || "");
-  if (a.length !== b.length) return false;
-  let difference = 0;
-  for (let index = 0; index < a.length; index += 1) difference |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  const a = String(left ?? "");
+  const b = String(right ?? "");
+  const length = Math.max(a.length, b.length);
+  let difference = Math.abs(a.length - b.length);
+  for (let index = 0; index < length; index += 1) {
+    difference |= (a.charCodeAt(index) || 0) ^ (b.charCodeAt(index) || 0);
+  }
   return difference === 0;
 }
 
@@ -48,7 +50,7 @@ export async function verifyTwilioSignature(url, params, signature, authToken) {
   const sorted = entries.sort(([a], [b]) => a.localeCompare(b));
   const data = String(url) + sorted.map(([key, value]) => `${key}${value}`).join("");
   const expected = bytesToBase64(await hmac(authToken, data, "SHA-1"));
-  return expected === String(signature);
+  return safeEqual(expected, String(signature));
 }
 
 export async function verifyStripeSignature(raw, header, secret, nowMs = Date.now()) {
@@ -62,15 +64,14 @@ export async function verifyStripeSignature(raw, header, secret, nowMs = Date.no
   if (!Number.isFinite(timestamp)) return false;
   if (Math.abs(nowMs - timestamp * 1000) > 300000) return false;
   const expected = bytesToHex(await hmac(secret, `${timestamp}.${raw}`, "SHA-256"));
-  return expected === String(parts.v1 || "");
+  return safeEqual(expected, String(parts.v1 || ""));
 }
 
 /** Shared-token fallback for generic CRM/calendar webhooks and local demos. */
 export function verifySharedToken(request, secret) {
   if (!secret) return false;
-  const header = request.headers.get("x-webhook-token") || "";
-  const query = new URL(request.url).searchParams.get("token") || "";
-  return safeEqual(header || query, secret);
+  // Header-only: query strings are routinely captured in proxy and Worker logs.
+  return safeEqual(request.headers.get("x-webhook-token") || "", secret);
 }
 
 /**
@@ -100,9 +101,29 @@ export async function verifyTelnyxSignature(rawBody, signatureB64, timestamp, pu
   }
 }
 
+/** Only allow public HTTPS webhook destinations; block obvious SSRF targets. */
+export function safeWebhookUrl(value) {
+  if (!value) return null;
+  let url;
+  try { url = new URL(String(value)); } catch { return null; }
+  if (url.protocol !== "https:") return null;
+  // URL.hostname keeps IPv6 brackets in some runtimes; normalize before checks.
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const blocked = host === "localhost" || host.endsWith(".localhost")
+    || host === "0.0.0.0" || host === "::" || host === "::1"
+    || host.startsWith("::ffff:") || host.startsWith("fc") || host.startsWith("fd")
+    || /^fe[89ab][0-9a-f]?:/.test(host) || /^f[cd][0-9a-f]{2}:/.test(host)
+    || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)
+    || /^169\.254\./.test(host) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(host);
+  return blocked ? null : url.toString();
+}
+
+/** Cloudflare Queues does not charge egress; this adapter is still dry-run by default. */
 async function postJson(url, payload, headers = {}) {
   if (!url) return { ok: true, mode: "dry-run", payload };
-  const response = await fetch(url, {
+  const target = safeWebhookUrl(url);
+  if (!target) return { ok: false, mode: "error", reason: "unsafe_webhook_url" };
+  const response = await fetch(target, {
     method: "POST",
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(payload),
@@ -133,6 +154,20 @@ export function sendTelnyxSms(env, { to, body }) {
     headers: { authorization: `Bearer ${env.TELNYX_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({ from: env.TELNYX_FROM_NUMBER, to: String(to), text: String(body) }),
   }).then((response) => ({ ok: response.ok, mode: "live", status: response.status }));
+}
+
+/** Signed on-call escalation webhook; dry-run until ESCALATION_WEBHOOK_URL is set. */
+export async function deliverEscalation(env, payload) {
+  // A tenant-specific URL is allowed, but the signing secret stays in the Worker.
+  const url = payload?.webhookUrl || env?.ESCALATION_WEBHOOK_URL;
+  if (!url) return { ok: true, mode: "dry-run", payload };
+  const secret = env?.ESCALATION_WEBHOOK_TOKEN || "";
+  if (!secret) return { ok: false, mode: "error", reason: "escalation_token_required", payload };
+  const body = JSON.stringify(payload);
+  const timestamp = String(Date.now());
+  const signature = bytesToHex(await hmac(secret, `${timestamp}.${body}`, "SHA-256"));
+  const headers = { "x-escalation-signature": `t=${timestamp},v1=${signature}` };
+  return postJson(url, payload, headers);
 }
 
 /** Provider-neutral SMS entry point used by the queue consumer. */

@@ -29,6 +29,16 @@ variable "name" {
   default = "ai-receptionist-massage"
 }
 
+variable "default_vertical" {
+  type    = string
+  default = "massage"
+}
+
+variable "default_tier" {
+  type    = string
+  default = "pro"
+}
+
 provider "cloudflare" {
   api_token = var.cloudflare_api_token
 }
@@ -43,20 +53,28 @@ resource "cloudflare_queue" "side_effects" {
   queue_name = "${var.name}-side-effects"
 }
 
+resource "cloudflare_queue" "side_effects_dlq" {
+  account_id = var.cloudflare_account_id
+  queue_name = "${var.name}-side-effects-dlq"
+}
+
 locals {
   dist_dir = "${path.module}/../../dist"
   js_files = fileset(local.dist_dir, "*.js")
-  # Apply the schema after the database exists:
-  # wrangler d1 execute <db-name> --remote --file=schema.sql
+  # Queue producers are bound here. Queue consumers, max_retries and the DLQ
+  # route are defined in wrangler.jsonc and must be applied with Wrangler.
+  # Apply migrations after the database exists:
+  # wrangler d1 migrations apply DB --remote
   common_bindings = [
     { name = "AI", type = "ai" },
     { name = "DB", type = "d1", database_id = cloudflare_d1_database.receptionist.id },
     { name = "SIDE_EFFECTS", type = "queue", queue_name = cloudflare_queue.side_effects.queue_name },
+    { name = "SIDE_EFFECTS_DLQ", type = "queue", queue_name = cloudflare_queue.side_effects_dlq.queue_name },
     { name = "RECEPTIONIST", type = "durable_object_namespace", class_name = "ReceptionistAgent" },
     { name = "PHONE_RECEPTIONIST", type = "durable_object_namespace", class_name = "PhoneReceptionistAgent" },
     { name = "ASSETS", type = "assets" },
-    { name = "DEFAULT_VERTICAL", type = "plain_text", text = "dental" },
-    { name = "DEFAULT_TIER", type = "plain_text", text = "starter" },
+    { name = "DEFAULT_VERTICAL", type = "plain_text", text = var.default_vertical },
+    { name = "DEFAULT_TIER", type = "plain_text", text = var.default_tier },
     { name = "MODEL_ID", type = "plain_text", text = "@cf/meta/llama-3.1-8b-instruct" },
     { name = "AI_GATEWAY_ID", type = "plain_text", text = "default" },
     { name = "STT_MODEL", type = "plain_text", text = "@cf/deepgram/flux" },

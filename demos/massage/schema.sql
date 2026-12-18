@@ -1,6 +1,9 @@
--- AI Receptionist service schema (D1 / SQLite), v1.0.0
--- Apply to local: wrangler d1 execute ai-receptionist --local --file=schema.sql
--- Apply to remote: wrangler d1 execute ai-receptionist --remote --file=schema.sql
+-- AI Receptionist service schema (D1 / SQLite), v1.1.0
+-- Managed upgrades: wrangler d1 migrations apply DB
+-- Existing v1.0 databases MUST run migrations/0002_v1_1.sql; re-applying this
+-- fresh-install schema does not ALTER existing tables.
+-- Manual local: wrangler d1 execute ai-receptionist --local --file=schema.sql
+-- Manual remote: wrangler d1 execute ai-receptionist --remote --file=schema.sql
 
 CREATE TABLE IF NOT EXISTS events (
   id          TEXT PRIMARY KEY,
@@ -11,11 +14,23 @@ CREATE TABLE IF NOT EXISTS events (
   detail      TEXT,
   vertical    TEXT,
   tier        TEXT,
-  session_id  TEXT
+  session_id  TEXT,
+  tenant_id   TEXT,
+  to_number   TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_created_at ON events(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);
+CREATE INDEX IF NOT EXISTS idx_events_tenant ON events(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_events_to_number ON events(to_number);
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+  id          TEXT PRIMARY KEY,
+  provider    TEXT NOT NULL,
+  received_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_received_at ON webhook_deliveries(received_at DESC);
 
 CREATE TABLE IF NOT EXISTS leads (
   id          TEXT PRIMARY KEY,

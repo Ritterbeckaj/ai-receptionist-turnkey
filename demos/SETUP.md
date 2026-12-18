@@ -56,7 +56,7 @@ curl -X POST http://localhost:8810/api/demo/seed -H 'content-type: application/j
 curl -X POST http://localhost:8810/api/voice/connect -H 'content-type: application/json' -d '{}'
 ```
 
-Set `DEMO_NOW=2026-11-29T10:30:00` to pin the demo clock. Run `npm --prefix <build> test` with `SPECIALTY_TEST_PORT=<port>` if you want the suites isolated from the demo servers.
+Set `DEMO_NOW=<tomorrow>T10:30:00` to pin the demo clock. Run `npm --prefix <build> test` with `SPECIALTY_TEST_PORT=<port>` if you want the suites isolated from the demo servers.
 
 ## Regenerate
 

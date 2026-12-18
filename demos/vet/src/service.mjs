@@ -14,8 +14,8 @@ import {
   composeFollowUp,
   createCallSummary,
 } from "./receptionist.mjs";
-import { deliverSms, providerStatus, sendLeadEmail, syncCalendar, syncCrm } from "./integrations.mjs";
-import { createStore } from "./store.mjs";
+import { deliverEscalation, deliverSms, providerStatus, sendLeadEmail, syncCalendar, syncCrm } from "./integrations.mjs";
+import { createStore, normalizeEventRecord } from "./store.mjs";
 import { createTenantResolver, calendarCredentialStatus } from "./tenants.mjs";
 import { complianceForTenant, composeGreeting } from "./compliance.mjs";
 import { resolveVertical } from "./verticals.mjs";
@@ -24,16 +24,20 @@ import { routeInquiry } from "./routing.mjs";
 
 const identity = (result) => Promise.resolve(result.text);
 
+function shortId() {
+  return globalThis.crypto?.randomUUID?.()?.slice(0, 8) || Math.random().toString(36).slice(2, 10);
+}
+
 function eventRecord(event, context) {
-  return {
-    id: `evt-${context.sessionId || "session"}-${event.type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  return normalizeEventRecord({
+    id: `evt-${context.sessionId || "session"}-${event.type}-${shortId()}`,
     ...event,
     tenant_id: context.tenant?.id || null,
     to_number: context.toNumber || null,
     vertical: context.verticalId,
     tier: context.tierId,
     session_id: context.sessionId,
-  };
+  });
 }
 
 export function createService(env = {}, options = {}) {
@@ -60,13 +64,14 @@ export function createService(env = {}, options = {}) {
     return {
       verticalId: input.verticalId || tenant.verticalId || env.DEFAULT_VERTICAL || "dental",
       tierId: input.tierId || tenant.tierId || env.DEFAULT_TIER || fallbackTier,
-      sessionId: input.sessionId || `session-${toNumber || "default"}`,
+      sessionId: input.sessionId || `session-${toNumber || "default"}-${shortId()}`,
       tenant,
       compliance,
       toNumber,
       channel: input.channel || "chat",
       now,
       calendar: calendarCredentialStatus(tenant, env),
+      sideEffectsAllowed: input.sideEffectsAllowed !== false,
     };
   }
 
@@ -93,18 +98,29 @@ export function createService(env = {}, options = {}) {
   }
 
   async function dispatch(job) {
-    const { kind } = job;
-    if (kind === "sms") return { ...job, ...(await deliverSms(env, { to: job.to, body: job.body })) };
+    const kind = job.kind || job.type;
+    if (kind === "sms") {
+      if (job.to && await store.isOptedOut(job.to)) {
+        return { ...job, ok: true, mode: "opt_out_suppressed", suppressed: true };
+      }
+      return { ...job, ...(await deliverSms(env, { to: job.to, body: job.body })) };
+    }
+
     if (kind === "crm") return { ...job, ...(await syncCrm(env, job.payload)) };
     if (kind === "email") return { ...job, ...(await sendLeadEmail(env, job.payload)) };
     if (kind === "calendar") return { ...job, ...(await syncCalendar(env, job.payload, job.credentialRef)) };
     if (kind === "event") return { ...job, ...(await store.add(job.payload)) };
+    if (kind === "escalation") return { ...job, ...(await deliverEscalation(env, job.payload)) };
     return { ...job, ok: false, mode: "error", reason: "unknown_job_kind" };
   }
 
-  async function runJobs(jobs) {
+  async function runJobs(jobs, allowed = true) {
     const results = [];
     for (const job of jobs) {
+      if (!allowed) {
+        results.push({ ...job, ok: false, mode: "blocked", reason: "side_effects_require_authorization" });
+        continue;
+      }
       if (enqueue) {
         await enqueue(job);
         results.push({ ...job, mode: "queued" });
@@ -165,9 +181,32 @@ export function createService(env = {}, options = {}) {
         },
       });
     }
+    if (result.intent === "emergency" || result.events.some((event) => event.type === "escalation")) {
+      jobs.push({
+        kind: "escalation",
+        payload: {
+          tenantId: context.tenant?.id || null,
+          toNumber: context.toNumber || null,
+          sessionId: context.sessionId,
+          verticalId: context.verticalId,
+          reason: result.intent,
+          escalation: resolveVertical(context.verticalId).escalation,
+          webhookUrl: context.tenant?.escalationWebhookUrl || null,
+          message: String(input.message || input.text || "").slice(0, 500),
+        },
+      });
+    }
+    const smsRecipient = input.phone || input.from;
     const smsEvent = result.events.find((event) => event.type === "sms");
-    if (smsEvent && (input.phone || input.from)) {
-      jobs.push({ kind: "sms", to: input.phone || input.from, body: smsEvent.detail });
+    if (smsEvent && smsRecipient) {
+      if (await store.isOptedOut(smsRecipient)) {
+        saved.push(await store.add(eventRecord({
+          type: "opt_out", channel: "sms", label: "SMS suppressed by opt-out",
+          detail: String(smsRecipient),
+        }, context)));
+      } else {
+        jobs.push({ kind: "sms", to: smsRecipient, body: smsEvent.detail });
+      }
     }
 
     return {
@@ -175,7 +214,7 @@ export function createService(env = {}, options = {}) {
       text,
       context,
       events: saved,
-      jobs: await runJobs(jobs),
+      jobs: await runJobs(jobs, context.sideEffectsAllowed),
       providers: providerStatus(env),
       specialty: specialized ? { id: specialized.specialty, ruleId: specialized.ruleId, priority: specialized.priority, routing: specialized.routing } : null,
     };
@@ -183,8 +222,11 @@ export function createService(env = {}, options = {}) {
 
   async function missedCall(input = {}) {
     const context = await contextFor(input);
+    const smsRecipient = input.phone || input.from;
+    const optedOut = smsRecipient ? await store.isOptedOut(smsRecipient) : false;
     const result = handleMissedCall({
       ...input,
+      optedOut,
       verticalId: context.verticalId,
       tierId: context.tierId,
       sessionId: context.sessionId,
@@ -204,7 +246,7 @@ export function createService(env = {}, options = {}) {
         });
       }
     }
-    return { ...result, events: saved, context, jobs: await runJobs(jobs), providers: providerStatus(env) };
+    return { ...result, events: saved, context, jobs: await runJobs(jobs, context.sideEffectsAllowed), providers: providerStatus(env) };
   }
 
   async function callSummary(input = {}) {
@@ -230,7 +272,7 @@ export function createService(env = {}, options = {}) {
     if (summary.sentTo.includes("email")) {
       jobs.push({ kind: "email", payload: { template: "call_summary", tenantId: context.tenant?.id || null, fields: summary } });
     }
-    return { summary, events: saved, context, jobs: await runJobs(jobs), providers: providerStatus(env) };
+    return { summary, events: saved, context, jobs: await runJobs(jobs, context.sideEffectsAllowed), providers: providerStatus(env) };
   }
 
   async function routing(input = {}) {
@@ -242,7 +284,7 @@ export function createService(env = {}, options = {}) {
       label: result.allowed ? "Inquiry routed" : "Routing not in tier",
       detail: result.message,
     }], context);
-    return { ...result, events: saved, context, providers: providerStatus(env) };
+    return { ...result, events: saved, context, jobs: await runJobs([], context.sideEffectsAllowed), providers: providerStatus(env) };
   }
 
   return {

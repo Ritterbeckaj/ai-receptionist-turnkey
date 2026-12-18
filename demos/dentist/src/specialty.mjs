@@ -25,11 +25,10 @@ const insuranceAnswer = vertical.faq.find((item) => /insurance/i.test(item.q))?.
 export const SPECIALTY = Object.freeze({
   id: "dentist",
   name: "Dental Emergency & New Patient Receptionist",
-  focus: "High-value emergency triage and new-patient booking; one new patient is worth $1,000+ in near-term lifetime value.",
+  focus: "High-value emergency triage and new-patient booking; a conservative $1,000 value tag is applied per captured new-patient booking (assumption, not measured LTV).",
   verticalId: "dental",
   defaultTier: "pro",
   onCallRoute: "dentist-on-call",
-  greetingAddendum: "I can hold a same-day slot if you are in pain.",
   voiceAddendum: "If this is a dental emergency, say 'emergency' and I will prioritize the on-call dentist.",
   chatAddendum: "For a dental emergency, type 'emergency' and I will prioritize an on-call handoff.",
   capacity: {
@@ -42,7 +41,7 @@ export const SPECIALTY = Object.freeze({
   },
   kpis: [
     "Emergency answered in <4s with on-call handoff",
-    "New-patient LTV captured ≥ $1,000 per booking",
+    "Conservative $1,000 value tag applied per captured new-patient booking (assumption, not measured LTV)",
     "Same-day pain-slot hold rate",
     "FAQ-to-staff deflection rate",
   ],

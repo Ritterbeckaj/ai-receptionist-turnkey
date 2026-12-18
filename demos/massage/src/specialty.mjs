@@ -21,6 +21,7 @@ const isFaq = (text) => /\b(price|cost|how much|gift card|gift certificate|buy a
 const windowFor = (ctx = {}) => timeWindow(ctx.now || new Date(), {
   afterHour: SPECIALTY.capacity.impulseWindowAfterHour,
   beforeHour: SPECIALTY.capacity.impulseWindowBeforeHour,
+  timezone: vertical.timezone || "America/New_York",
 });
 
 export const SPECIALTY = Object.freeze({
@@ -56,12 +57,29 @@ export const SPECIALTY = Object.freeze({
     "https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/",
   ],
   scenario: [
+    { message: "I am pregnant and have severe abdominal pain, can I book a massage today?", expectIntent: "massage_red_flag", expectPriority: "urgent", note: "Medical boundary: emergency guidance, no hold" },
     { message: "It's Sunday morning, can I book a massage today?", expectIntent: "impulse_booking", expectPriority: "high", note: "Weekend impulse window detected", at: "2026-11-29T10:30:00" },
     { message: "Can you book a deep tissue session tonight at 8pm?", expectIntent: "after_hours_booking", expectPriority: "high", note: "After-hours slot held immediately", at: "2026-11-27T20:15:00" },
-    { message: "How much does a 60 minute session cost?", expectIntent: "massage_faq", expectPriority: "normal", note: "Pricing FAQ deflected" },
+    { message: "How much does a 60 minute session cost?", expectIntent: "massage_faq", expectPriority: "normal", note: "Pricing question answered without a fixed quote" },
     { message: "Do you have a gift card option?", expectIntent: "gift_card_faq", expectPriority: "normal", note: "Gift-card FAQ deflected" },
   ],
   rules: [
+    {
+      id: "massage_red_flag",
+      intent: "massage_red_flag",
+      priority: "urgent",
+      test: (text) => /\b(pregnan\w*|injur\w*|medical condition|severe (abdominal|back|chest|pelvic) pain|can'?t breathe|faint\w*|uncontrolled bleeding|blood clot|recent surgery)\b/i.test(text),
+      reply: () => "I cannot assess medical symptoms or pregnancy-related concerns over the phone. If you have severe pain, trouble breathing or heavy bleeding, call emergency services now. I have noted your request for licensed-therapist intake and I am not placing a session hold.",
+      events: (ctx) => [
+        specialtyEvent("staff_handoff", { route: SPECIALTY.onCallRoute, priority: "urgent", reason: ctx.message || "" }),
+        specialtyEvent("hook", { hook: "onTurn/specialty", ruleId: "massage_red_flag" }),
+      ],
+      jobs: (ctx) => [
+        { kind: "event", payload: handoffPayload(SPECIALTY, ctx, "massage medical red-flag intake", "urgent") },
+      ],
+      routing: () => ({ route: SPECIALTY.onCallRoute, priority: "urgent", fallback: "emergency-services" }),
+      metrics: { emergencyBoundary: true, sessionHold: false },
+    },
     {
       id: "impulse_booking",
       intent: "impulse_booking",
@@ -121,7 +139,7 @@ export const SPECIALTY = Object.freeze({
       intent: "gift_card_faq",
       priority: "normal",
       test: (text) => /\b(gift card|gift certificate|buy a gift|present)\b/i.test(text),
-      reply: () => "Yes — gift cards are available and I can email the details after hours. Would you like a digital card sent by text or email?",
+      reply: () => "I can leave a note for the front desk to confirm gift-card options. I am not able to send card details by text or email from this front desk.",
       events: () => [specialtyEvent("faq_deflected", { topic: "gift_card", source: "specialty-rule" })],
       jobs: () => [],
       lead: () => ({ kind: "gift_card_interest" }),

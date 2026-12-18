@@ -1,3 +1,5 @@
 cloudflare_api_token = "REPLACE_WITH_API_TOKEN"
 cloudflare_account_id = "REPLACE_WITH_ACCOUNT_ID"
 name                  = "ai-receptionist-chiropractor"
+default_vertical = "chiropractic"
+default_tier     = "pro"

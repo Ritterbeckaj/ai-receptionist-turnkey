@@ -17,7 +17,7 @@ import {
 
 const vertical = verticalFor({ verticalId: "veterinary" });
 const vaccineAnswer = vertical.faq.find((item) => /vaccin|shot/i.test(item.q))?.a || vertical.faq[0].a;
-const hoursAnswer = vertical.faq.find((item) => /hour|open/i.test(item.q))?.a || vertical.faq[1]?.a || vaccineAnswer;
+const hoursAnswer = vertical.faq.find((item) => /hour|open/i.test(item.q))?.a || vertical.hours;
 
 export const SPECIALTY = Object.freeze({
   id: "vet",
@@ -62,7 +62,7 @@ export const SPECIALTY = Object.freeze({
       intent: "vet_emergency",
       priority: "urgent",
       test: (text) => /\b(emergency|struggling to breathe|can'?t breathe|not breathing|collaps\w*|seiz\w*|convuls\w*|poison\w*|toxic\w*|ingest\w*|unconscious|ate (a|the|my)|chocolate|grape\w*|xylitol|hit by car|uncontrolled bleeding|can'?t stand|dying)\b/i.test(text),
-      reply: () => "I am routing this as a veterinary emergency now. I am preparing a handoff to the on-call line with your number and the signs you described. If your pet is not breathing or is collapsing, go to the nearest emergency hospital immediately while the on-call team is reached.",
+      reply: () => "I am routing this as a veterinary emergency now and preparing a handoff to the on-call line. If your pet is not breathing or is collapsing, go to the nearest emergency hospital immediately while the on-call team is reached.",
       events: (ctx) => [
         specialtyEvent("emergency_triage", { trigger: ctx.message || "", route: SPECIALTY.onCallRoute }),
         specialtyEvent("on_call_handoff", { route: SPECIALTY.onCallRoute, priority: "urgent" }),

@@ -1,0 +1,12 @@
+# Local dependencies and generated runtime state
+node_modules
+dist/
+.wrangler/
+
+# Local-only release staging; the ZIP, HASHES.md and manifest.json are tracked.
+release/stage/
+
+# Secrets and local overrides
+.dev.vars
+*.log
+.DS_Store

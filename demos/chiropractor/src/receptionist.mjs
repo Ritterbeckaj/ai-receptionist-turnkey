@@ -16,18 +16,23 @@ const DAY_WORDS = {
 };
 
 const EMERGENCY_RE = /\b(emergency|911|ambulance|can't breathe|cannot breathe|trouble breathing|severe bleeding|seizure|unconscious|overdose|poison|swelling|fever|trauma)\b/i;
-const HUMAN_RE = /\b(human|person|someone|manager|supervisor|real person|representative)\b/i;
+const HUMAN_RE = /\b(human|real person|speak to a person|talk to a person|manager|supervisor|representative)\b/i;
 const BOOKING_RE = /\b(book|booking|appointment|schedule|reserve|available|opening|slot|come in|visit)\b/i;
 const PRICE_RE = /\b(price|cost|fee|how much|insurance|coverage|pay|payment)\b/i;
 const CALLBACK_RE = /\b(call me|callback|call back|text me|text back|missed call|missed your call)\b/i;
-export const OPT_OUT_RE = /^\s*(stop|stopall|unsubscribe|end|quit|cancel)\s*$/i;
+export const OPT_OUT_RE = /^\s*(?:stop(?:\s+all)?|stopall|unsubscribe|end|quit|cancel|revoke|opt[\s-]?out)\s*[.!]?\s*$/i;
 
 export function normalize(text) {
   return String(text || "").toLowerCase().replace(/[^a-z0-9\s@.+-]/g, " ").replace(/\s+/g, " ").trim();
 }
 
 export function isOptOut(text) {
-  return OPT_OUT_RE.test(String(text || ""));
+  const normalized = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return OPT_OUT_RE.test(normalized);
 }
 
 export function detectIntent(message, verticalId = "dental") {
@@ -36,9 +41,9 @@ export function detectIntent(message, verticalId = "dental") {
 
   if (isOptOut(text)) return { intent: "opt_out", confidence: 1 };
   if (EMERGENCY_RE.test(text)) return { intent: "emergency", confidence: 0.98 };
-  if (HUMAN_RE.test(text)) return { intent: "human", confidence: 0.92 };
   if (CALLBACK_RE.test(text)) return { intent: "callback", confidence: 0.9 };
   if (BOOKING_RE.test(text)) return { intent: "booking", confidence: 0.86 };
+  if (HUMAN_RE.test(text)) return { intent: "human", confidence: 0.92 };
 
   for (const item of vertical.faq) {
     const words = normalize(item.q).split(" ").filter((word) => word.length > 3);
@@ -267,6 +272,7 @@ export function handleMissedCall({
   verticalId = "dental",
   tierId = "starter",
   phone = null,
+  optedOut = false,
   sessionId = "missed-call",
   tenant = null,
   compliance = null,
@@ -287,7 +293,7 @@ export function handleMissedCall({
       sessionId,
     };
   }
-  if (phone && isOptOut(phone)) {
+  if (optedOut) {
     return {
       sent: false,
       body: null,
@@ -327,7 +333,7 @@ export function createCallSummary({
   const gate = featureGate(tier.id, "call_summaries");
 
   return {
-    id: `call-${vertical.id}-${transcript.length}-${detection.intent}`,
+    id: `call-${vertical.id}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`,
     tenantId: tenant?.id || null,
     business: vertical.businessName,
     caller: lead.name || "Unknown caller",

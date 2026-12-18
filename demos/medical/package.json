@@ -1,6 +1,6 @@
 {
   "name": "ai-receptionist-medical",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Cut hold-out times and front-desk burnout by resolving hours, directions, insurance FAQs and basic appointment requests without a staff bridge.",

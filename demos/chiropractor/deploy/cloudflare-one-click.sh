@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.."
 APP_NAME="${APP_NAME:-ai-receptionist-chiropractor}"
 DB_NAME="${DB_NAME:-ai-receptionist}"
 QUEUE_NAME="${QUEUE_NAME:-ai-receptionist-side-effects}"
+DLQ_NAME="${DLQ_NAME:-${QUEUE_NAME}-dlq}"
+REQUESTED_DB_ID="${DB_ID:-}"
 SET_SECRETS="${SET_SECRETS:-0}"
 
 echo "[1/6] Checking Cloudflare authentication"
@@ -42,13 +44,14 @@ if [ -z "$DB_ID" ]; then
   echo "Then pass the id: DB_ID=<uuid> npm run deploy:cloudflare"
   exit 1
 fi
-DB_ID="${DB_ID_OVERRIDE:-$DB_ID}"
+DB_ID="${DB_ID_OVERRIDE:-${REQUESTED_DB_ID:-$DB_ID}}"
 
-echo "[4/6] Creating queue '${QUEUE_NAME}' if needed"
+echo "[4/6] Creating queues '${QUEUE_NAME}' and '${DLQ_NAME}' if needed"
 npx wrangler queues create "$QUEUE_NAME" >/dev/null 2>&1 || true
+npx wrangler queues create "$DLQ_NAME" >/dev/null 2>&1 || true
 
 echo "[5/6] Writing resource ids into wrangler.jsonc and applying schema"
-node tools/configure-deployment.mjs --database-id "$DB_ID" --queue "$QUEUE_NAME" --name "$APP_NAME"
+node tools/configure-deployment.mjs --database-id "$DB_ID" --queue "$QUEUE_NAME" --dlq "$DLQ_NAME" --name "$APP_NAME"
 npx wrangler d1 migrations apply DB --remote
 
 if [ "$SET_SECRETS" = "1" ]; then

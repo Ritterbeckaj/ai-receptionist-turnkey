@@ -16,7 +16,7 @@ import {
   summaryAddendum, verticalFor,
 } from "./specialty-core.mjs";
 
-const vertical = verticalFor({ verticalId: "wellness" });
+const vertical = verticalFor({ verticalId: "medical" });
 const insuranceAnswer = vertical.faq.find((item) => /insurance/i.test(item.q))?.a || "Please bring your insurance card; coverage is verified before treatment.";
 const hoursAnswer = vertical.faq.find((item) => /hour|open/i.test(item.q))?.a || vertical.hours;
 
@@ -24,7 +24,7 @@ export const SPECIALTY = Object.freeze({
   id: "medical",
   name: "Medical Front-Desk Deflection Receptionist",
   focus: "Cut hold-out times and front-desk burnout by resolving hours, directions, insurance FAQs and basic appointment requests without a staff bridge.",
-  verticalId: "wellness",
+  verticalId: "medical",
   defaultTier: "pro",
   onCallRoute: "medical-nurse-line",
   voiceAddendum: "I can answer hours, directions and insurance questions, or take an appointment request, without putting you on hold.",
@@ -64,7 +64,7 @@ export const SPECIALTY = Object.freeze({
       intent: "clinical_escalation",
       priority: "urgent",
       test: (text) => /\b(chest pain|can'?t breathe|cannot breathe|difficulty breathing|stroke|faint\w*|unconscious|severe bleeding|suicidal|overdos\w*|anaphylaxis|emergency)\b/i.test(text),
-      reply: () => "I am not able to give clinical advice. Because of the symptoms you described, call emergency services now. I am also preparing a nurse-line handoff with your number and the exact words you used.",
+      reply: () => "I am not able to give clinical advice. Because of the symptoms you described, call emergency services now. I am also preparing a nurse-line handoff for the team.",
       events: (ctx) => [
         specialtyEvent("staff_handoff", { route: SPECIALTY.onCallRoute, priority: "urgent" }),
         specialtyEvent("hook", { hook: "onTurn/specialty", ruleId: "clinical_escalation" }),
@@ -90,7 +90,7 @@ export const SPECIALTY = Object.freeze({
       intent: "directions_faq",
       priority: "normal",
       test: (text) => /\b(directions|where are you|address|from the highway|parking|how do i get|map|location)\b/i.test(text),
-      reply: (ctx) => `${ctx.tenant?.address || ctx.tenant?.businessName || vertical.businessName} — ${vertical.city}. Parking and entrance details are on the confirmation text; I can send the address now if you share your phone number.`,
+      reply: (ctx) => `${ctx.tenant?.address || ctx.tenant?.businessName || vertical.businessName} — ${vertical.city}. For parking and entrance details, please ask the front desk; I am not sending a confirmation text from this front desk.`,
       events: () => [specialtyEvent("faq_deflected", { topic: "directions", source: "tenant-or-vertical-pack" })],
       jobs: () => [],
       metrics: { staffHandoffAvoided: true },
@@ -108,7 +108,7 @@ export const SPECIALTY = Object.freeze({
       jobs: (ctx) => [
         { kind: "event", payload: handoffPayload(SPECIALTY, ctx, "insurance verification queue", "normal") },
       ],
-      metrics: { staffHandoffAvoided: true },
+      metrics: { staffHandoffDeferred: true },
     },
     {
       id: "appointment_request",

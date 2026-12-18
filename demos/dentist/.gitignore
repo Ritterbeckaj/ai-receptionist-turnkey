@@ -5,3 +5,6 @@ tests/.build/
 .dev.vars
 *.log
 .DS_Store
+.wrangler/
+release/*.zip
+release/manifest.json

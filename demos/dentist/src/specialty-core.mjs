@@ -50,6 +50,19 @@ export function verticalFor(specialty) {
   return resolveVertical(specialty.verticalId);
 }
 
+const SAFETY_SCRIPT_RE = /(emergency services|urgent medical care|emergency hospital|nearest emergency|seek (?:urgent|immediate) (?:medical )?care|call emergency)/i;
+
+/**
+ * Extract safety-critical sentences so a tier gate can never strip them.
+ * Emergency guidance is compliance/safety text, not a bookable capability.
+ */
+export function safetySentences(text) {
+  return String(text || "")
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => SAFETY_SCRIPT_RE.test(sentence))
+    .join(" ");
+}
+
 /**
  * Execute the first matching rule. Rules are ordered by specificity: an
  * emergency/urgent rule must precede a general booking or FAQ rule.
@@ -65,11 +78,13 @@ export function runRules(rules, message, ctx = {}) {
     const booking = typeof rule.booking === "function" ? rule.booking(ctx, positive) : (rule.booking || null);
     const routing = typeof rule.routing === "function" ? rule.routing(ctx, positive) : (rule.routing || null);
     const lead = typeof rule.lead === "function" ? rule.lead(ctx, positive) : (rule.lead || null);
+    const rawReply = typeof rule.reply === "function" ? rule.reply(ctx, positive) : String(rule.reply || "");
     const value = {
       handled: true,
       intent: rule.intent,
       priority: rule.priority || "normal",
-      replyText: typeof rule.reply === "function" ? rule.reply(ctx, positive) : String(rule.reply || ""),
+      replyText: ctx.channel === "voice" ? withVoiceOptOut(rawReply) : rawReply,
+      safetyText: safetySentences(rawReply),
       events: events.map((event) => (event.type ? event : specialtyEvent(event))),
       jobs,
       booking,
@@ -88,10 +103,11 @@ export function applyTierGate(result, ctx = {}) {
   if (!result.booking) return result;
   const gate = featureGate(ctx.tierId || "starter", "live_booking");
   if (gate.allowed) return result;
+  const safety = result.safetyText ? `${result.safetyText} ` : "";
   return {
     ...result,
     booking: null,
-    replyText: `${gate.message} I have still captured the request for staff review.`,
+    replyText: `${safety}${gate.message} I have still captured the request for staff review.`,
     events: [
       ...result.events,
       specialtyEvent("feature_gate", { feature: "live_booking", tier: ctx.tierId || "starter" }, ctx.channel || "chat"),
@@ -105,6 +121,14 @@ export function greetingFor(specialty, greeting = "", compliance = {}, channel =
   const base = String(greeting || "");
   const addendum = channel === "voice" ? (specialty.voiceAddendum || "") : (specialty.chatAddendum || "");
   return [base, addendum].filter(Boolean).join(" ");
+}
+
+/** Spoken scripts must carry opt-out language whenever an SMS is promised. */
+export function withVoiceOptOut(text) {
+  const value = String(text || "");
+  if (!/\b(phone number|phone|text|sms|confirmation)\b/i.test(value)) return value;
+  if (/Reply STOP/i.test(value)) return value;
+  return `${value} You can reply STOP to opt out of texts.`;
 }
 
 /** Always include compliance events; specialty hooks add their own events. */
@@ -167,8 +191,20 @@ export function summaryAddendum(specialty, ctx = {}) {
 
 /** After-hours / weekend detection for booking-urgency niches. */
 export function timeWindow(date = new Date(), config = {}) {
-  const day = date.getDay();
-  const hour = date.getHours() + date.getMinutes() / 60;
+  let day;
+  let hour;
+  if (config.timezone) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: config.timezone, weekday: "short", hour: "numeric", minute: "numeric", hour12: false,
+    }).formatToParts(date);
+    const part = (type) => parts.find((item) => item.type === type)?.value || "";
+    const weekdays = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    day = weekdays[part("weekday")] ?? 0;
+    hour = (Number(part("hour")) % 24) + Number(part("minute")) / 60;
+  } else {
+    day = date.getDay();
+    hour = date.getHours() + date.getMinutes() / 60;
+  }
   const weekend = day === 0 || day === 6;
   const afterHours = hour >= (config.afterHour ?? 20) || hour < (config.beforeHour ?? 9);
   return {
@@ -177,5 +213,6 @@ export function timeWindow(date = new Date(), config = {}) {
     impulseWindow: weekend || afterHours,
     label: weekend ? "weekend" : afterHours ? "after-hours" : "business-hours",
     iso: date.toISOString(),
+    timezone: config.timezone || "UTC",
   };
 }

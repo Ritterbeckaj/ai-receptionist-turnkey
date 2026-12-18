@@ -123,6 +123,7 @@ async function sendMessage(message, options = {}) {
 function renderSpecialty(meta) {
   if (!meta) return;
   state.specialty = meta;
+  if (meta.vertical) $("#vertical").value = meta.vertical;
   document.title = `${meta.name} — Live Demo`;
   const hero = $(".hero h1");
   const lede = $(".hero .lede");
@@ -148,11 +149,11 @@ async function loadMetadata() {
   const [health, verticals, tiers, integrations, specialty] = await Promise.all([
     api("/api/health"), api("/api/verticals"), api("/api/tiers"), api("/api/integrations"), api("/api/specialty"),
   ]);
-  renderSpecialty(specialty);
   state.verticals = verticals.verticals;
   state.tiers = tiers.tiers;
   $("#vertical").innerHTML = state.verticals.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join("");
   $("#tier").innerHTML = state.tiers.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === "pro" ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("");
+  renderSpecialty(specialty);
   $("#provider-line").textContent = `Providers: ${Object.entries(health.providers || {}).map(([key, value]) => `${key}=${value}`).join(" · ")}`;
   $("#pricing").innerHTML = state.tiers.map((tier, index) => `
     <article class="price-card ${index === 1 ? "featured" : ""}">

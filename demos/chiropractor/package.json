@@ -1,6 +1,6 @@
 {
   "name": "ai-receptionist-chiropractor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Routine rescheduling, recall reactivation and 24/7 new-patient intake for recurring adjustment plans.",

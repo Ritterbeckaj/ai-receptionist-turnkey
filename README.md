@@ -1,5 +1,7 @@
 # Five Specialized AI Receptionists
 
+> **Current release: v1.1** ([`v1.1/README.md`](v1.1/README.md)): hardened builds with fail-closed admin auth, persisted SMS opt-out, idempotent webhooks, tenant-attributed events, dead-letter queue and request-ID errors. The v1.0 artifacts below are kept for historical reference.
+
 Standalone, credential-free specialty builds derived from the completed canonical stack at `/root/Desktop/ai-receptionist`. The base product was not modified. Each build keeps the same multi-tenant Worker, D1 `To`-number tenant resolution, compliance defaults, tier gates and provider-neutral job layer, and adds a narrow hook specialization plus a deterministic live demo.
 
 | Build | Niche focus | Priority rule | Demo |
@@ -55,7 +57,7 @@ Cloudflare hook signatures were checked against the official Agents voice and li
 ## Deployment and demos
 
 - `docs/DEPLOYMENT.md` is included in every release ZIP and covers all five builds: prerequisites, D1 queue and secret setup, one-click Cloudflare deployment, tenant rows, smoke tests, alternative platform manifests and rollback.
-- `demos/` (generated locally in the delivery copy) holds one runnable demo per specialty plus `demos/SETUP.md`. It is credential-free and does not contact any provider. Regenerate it with `node tools/make-demos.mjs /home/aj/Desktop/ai/demos`.
+- `demos/` holds one runnable demo per specialty (regenerated from v1.1) plus `demos/SETUP.md`. It is credential-free and does not contact any provider. Regenerate it with `node v1.1/tools/make-demos.mjs demos`.
 
 ## Live demo endpoints
 

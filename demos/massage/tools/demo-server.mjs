@@ -14,15 +14,17 @@ import { createService } from "../src/service.mjs";
 import { integrationMatrix } from "../src/architecture.mjs";
 import { providerStatus } from "../src/integrations.mjs";
 import { pricingSummary, TIERS } from "../src/tiers.mjs";
-import { verticalList } from "../src/verticals.mjs";
+import { resolveVertical, verticalList } from "../src/verticals.mjs";
+import { complianceForTenant, composeGreeting } from "../src/compliance.mjs";
 import { agentCatalog } from "../src/agent-meta.mjs";
-import { isOptOut } from "../src/receptionist.mjs";
 import specialtyHooks from "../src/specialty.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const publicDir = path.join(root, "public");
 const port = Number(process.env.PORT || 8787);
-const DEMO_NOW = process.env.DEMO_NOW || "2026-11-29T10:30:00";
+const tomorrow = new Date();
+tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+const DEMO_NOW = process.env.DEMO_NOW || `${tomorrow.toISOString().slice(0, 10)}T10:30:00`;
 const service = createService({}, { decide: specialtyHooks.decide, specialtyHooks });
 
 const MIME = {
@@ -56,7 +58,7 @@ async function body(req) {
 async function serveStatic(req, res, pathname) {
   const relative = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
   const target = path.resolve(publicDir, relative);
-  if (!target.startsWith(publicDir)) return json(res, { error: "forbidden" }, 403);
+  if (target !== publicDir && !target.startsWith(`${publicDir}${path.sep}`)) return json(res, { error: "forbidden" }, 403);
   try {
     const info = await stat(target);
     if (!info.isFile()) throw new Error("not a file");
@@ -68,6 +70,7 @@ async function serveStatic(req, res, pathname) {
     });
     res.end(content);
   } catch {
+    if (path.extname(target)) return json(res, { error: "not_found", path: pathname }, 404);
     const fallback = await readFile(path.join(publicDir, "index.html"));
     res.writeHead(200, { "content-type": MIME[".html"], "content-length": fallback.length });
     res.end(fallback);
@@ -82,7 +85,7 @@ async function handle(req, res) {
     return json(res, {
       ok: true,
       mode: "credential-free-demo",
-      version: "1.0.0",
+      version: "1.1.0",
       routes: ["chat", "missed-call", "call-summary", "routing", "demo/seed", "events", "voice/connect"],
       verticals: verticalList().map((item) => item.id),
       tiers: TIERS.map((tier) => tier.id),
@@ -127,48 +130,60 @@ async function handle(req, res) {
   }
 
   if (req.method === "POST" && pathname === "/api/admin/clear") {
+    if (process.env.DEMO_ADMIN_TOKEN && req.headers["x-admin-token"] !== process.env.DEMO_ADMIN_TOKEN) {
+      return json(res, { error: "unauthorized" }, 401);
+    }
     await service.clear();
     return json(res, { ok: true, cleared: true, note: "local demo only" });
   }
 
   if (req.method === "POST" && pathname === "/api/voice/connect") {
     const input = await body(req);
-    const now = new Date(input.now || DEMO_NOW);
-    const start = specialtyHooks.onCallStart({ channel: "voice", now, tenant: null });
-    const scenario = specialtyHooks.status().scenarios[0];
+    const meta = specialtyHooks.status({ now: new Date(DEMO_NOW) });
+    const scenario = meta.scenarios.find((item) => item.at) || meta.scenarios[0];
+    const now = new Date(scenario.at || input.now || DEMO_NOW);
+    const compliance = complianceForTenant({});
+    const greeting = composeGreeting(resolveVertical(meta.vertical).greeting, compliance, "voice");
+    const start = specialtyHooks.onCallStart({ channel: "voice", now, tenant: null, compliance });
     const turn = specialtyHooks.decide(scenario.message, {
-      message: scenario.message, channel: "voice", greeting: "", compliance: {},
-      tierId: input.tierId || specialtyHooks.status().defaultTier,
-      verticalId: specialtyHooks.status().vertical, now,
+      message: scenario.message, channel: "voice", greeting, compliance,
+      tierId: input.tierId || meta.defaultTier,
+      verticalId: meta.vertical, now,
     });
+    const interrupted = specialtyHooks.onInterrupt({ priority: turn?.priority });
+    const spoken = specialtyHooks.beforeSynthesize(turn?.text || "");
+    const ended = specialtyHooks.onCallEnd({ lane: turn?.ruleId, priority: turn?.priority });
     const summary = await service.callSummary({
-      verticalId: specialtyHooks.status().vertical,
-      tierId: input.tierId || specialtyHooks.status().defaultTier,
+      verticalId: meta.vertical,
+      tierId: input.tierId || meta.defaultTier,
       transcript: [
         { role: "caller", text: scenario.message },
-        { role: "agent", text: turn?.text || "" },
+        { role: "agent", text: spoken },
       ],
       outcome: { text: scenario.note },
       sessionId: "demo-voice",
+      now: now.toISOString(),
     });
     return json(res, {
       ok: true,
       mode: "simulated-voice",
       specialty: specialtyHooks.status({ now }),
+      spokenGreeting: [greeting, start?.addendum].filter(Boolean).join(" "),
       hookTrace: [
-        { hook: "onCallStart", result: start },
+        { hook: "onCallStart", result: { ...start, spokenGreeting: [greeting, start?.addendum].filter(Boolean).join(" ") } },
         { hook: "afterTranscribe", result: specialtyHooks.afterTranscribe(scenario.message) },
-        { hook: "onTurn/specialty", result: { intent: turn?.intent, priority: turn?.priority, ruleId: turn?.ruleId } },
-        { hook: "beforeSynthesize", result: specialtyHooks.beforeSynthesize(turn?.text || "") },
-        { hook: "onCallEnd", result: specialtyHooks.onCallEnd({ lane: turn?.ruleId, priority: turn?.priority }) },
+        { hook: "onTurn/specialty", result: { intent: turn?.intent, priority: turn?.priority, ruleId: turn?.ruleId, jobs: (turn?.jobs || []).map((job) => job.kind) } },
+        { hook: "beforeSynthesize", result: spoken },
+        { hook: "onCallEnd", result: { ...ended, interruptStatePatch: interrupted?.statePatch || null } },
       ],
       transport: "Browser WebRTC / Twilio Media Streams / Telnyx WebRTC",
       stt: "Workers AI Flux or ElevenLabs Scribe",
       tts: "Workers AI Aura (browser) or ElevenLabs PCM (telephony)",
       token: "demo-token-not-a-real-credential",
-      transcript: [`Caller: ${scenario.message}`, `A.I.: ${turn?.text || ""}`],
+      transcript: [`Caller: ${scenario.message}`, `A.I.: ${spoken}`],
       summary: summary.summary,
-      jobs: summary.jobs,
+      jobs: [...(turn?.jobs || []), ...summary.jobs],
+      now: now.toISOString(),
     });
   }
 
@@ -196,7 +211,7 @@ async function handle(req, res) {
       specialty: meta,
       turns,
       events: await service.events(100),
-      note: isOptOut("STOP") ? "Opt-out handled without further SMS." : undefined,
+      note: turns.some((turn) => turn.intent === "opt_out") ? "Opt-out handled without further SMS." : undefined,
     });
   }
 
@@ -205,13 +220,26 @@ async function handle(req, res) {
 
 const server = http.createServer((req, res) => {
   handle(req, res).catch((error) => {
-    console.error(JSON.stringify({ event: "demo_error", reason: String(error?.message || error) }));
-    json(res, { error: "internal_error", detail: String(error?.message || error) }, 500);
+    const id = globalThis.crypto?.randomUUID?.() || `demo-${Date.now()}`;
+    console.error(JSON.stringify({ event: "demo_error", requestId: id, reason: String(error?.message || error) }));
+    json(res, { error: "internal_error", requestId: id }, 500);
   });
 });
 
-server.listen(port, () => {
+server.listen(port, "127.0.0.1", () => {
   const actualPort = server.address()?.port || port;
   console.log(`${specialtyHooks.status().name} demo: http://localhost:${actualPort}`);
   console.log("Mode: credential-free dry-run (no real phone, email, CRM or calendar calls)");
 });
+
+function shutdown() {
+  const timer = setTimeout(() => process.exit(0), 1000);
+  timer.unref();
+  server.close(() => {
+    clearTimeout(timer);
+    process.exit(0);
+  });
+}
+
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);

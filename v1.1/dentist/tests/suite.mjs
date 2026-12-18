@@ -1,0 +1,1026 @@
+/**
+ * Deterministic verification suite for the AI Receptionist service.
+ * Node-safe: imports only the provider-neutral core, never cloudflare: modules.
+ * Cloudflare entrypoints are verified by static assertions plus wrangler dry-run.
+ * Run: npm test
+ */
+import assert from "node:assert/strict";
+import { createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
+
+import { FEATURES, TIERS, featureGate, hasFeature, pricingSummary, resolveTier } from "../src/tiers.mjs";
+import { VERTICALS, resolveVertical, verticalList } from "../src/verticals.mjs";
+import {
+  answer, crmSyncPayload, createCallSummary, composeFollowUp,
+  detectIntent, handleMissedCall, isOptOut,
+} from "../src/receptionist.mjs";
+import { routeInquiry, locationList } from "../src/routing.mjs";
+import {
+  deliverEscalation, deliverSms, providerStatus, safeEqual, safeWebhookUrl,
+  verifySharedToken, verifyStripeSignature, verifyTelnyxSignature, verifyTwilioSignature,
+} from "../src/integrations.mjs";
+import { createStore, normalizeEventRecord } from "../src/store.mjs";
+import { createService } from "../src/service.mjs";
+import { integrationMatrix } from "../src/architecture.mjs";
+import { buildAgentSystemPrompt, buildGroundedMessage } from "../src/prompt.mjs";
+import { agentCatalog } from "../src/agent-meta.mjs";
+import core, { VERSION, routeMap } from "../src/worker-core.mjs";
+import {
+  createTenantResolver, normalizePhoneNumber, publicTenantConfig,
+  defaultTenant, tenantFromRow, calendarCredentialStatus,
+} from "../src/tenants.mjs";
+import {
+  ALL_PARTY_JURISDICTIONS, AI_DISCLOSURE_JURISDICTIONS, complianceForTenant,
+  applyRecordingConsent, composeGreeting, evaluateRecordingConsent, complianceEvents,
+  consentFilteredJobs, normalizeJurisdiction,
+} from "../src/compliance.mjs";
+import { timeWindow, withVoiceOptOut } from "../src/specialty-core.mjs";
+import { applyTierGate, runRules } from "../src/specialty-core.mjs";
+import { decide as specialtyDecide, SPECIALTY } from "../src/specialty.mjs";
+
+let passed = 0;
+const failures = [];
+// Serialize async checks so the final summary sees every result and log lines
+// stay in declaration order.
+let asyncChain = Promise.resolve();
+
+function check(name, fn) {
+  try {
+    const result = fn();
+    if (result && typeof result.then === "function") {
+      throw new Error("async test passed to sync check(); use acheck()");
+    }
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (error) {
+    failures.push({ name, error });
+    console.error(`FAIL  ${name}: ${error.message}`);
+  }
+}
+
+function acheck(name, fn) {
+  asyncChain = asyncChain.then(async () => {
+    try {
+      await fn();
+      passed += 1;
+      console.log(`  ok  ${name}`);
+    } catch (error) {
+      failures.push({ name, error });
+      console.error(`FAIL  ${name}: ${error.message}`);
+    }
+  });
+  return asyncChain;
+}
+
+/** Minimal D1 double: enough to prove To-number -> tenant lookup behavior. */
+function fakeD1(rows = {}) {
+  return {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async all() {
+              const key = sql.includes("tenant_phone_numbers") ? "phone" : "id";
+              return { results: rows[key] || [] };
+            },
+            async run() { return { success: true }; },
+          };
+        },
+      };
+    },
+  };
+}
+
+/** D1 double that records SQL and bind parameters for integrity assertions. */
+function recordingD1() {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        bind(...params) {
+          calls.push({ sql, params });
+          return {
+            async all() { return { results: [] }; },
+            async run() { return { success: true }; },
+          };
+        },
+      };
+    },
+  };
+}
+
+/** D1 double with persistent webhook rows, used to simulate a fresh isolate. */
+function dedupeD1() {
+  const rows = new Map();
+  return {
+    prepare(sql) {
+      return {
+        bind(...params) {
+          return {
+            async all() {
+              if (sql.includes("webhook_deliveries") && sql.startsWith("SELECT")) {
+                return { results: rows.has(params[0]) ? [{ id: params[0] }] : [] };
+              }
+              return { results: [] };
+            },
+            async run() {
+              if (sql.includes("INSERT OR IGNORE INTO webhook_deliveries")) {
+                if (rows.has(params[0])) return { success: true, changes: 0 };
+                rows.set(params[0], { provider: params[1] });
+                return { success: true, changes: 1 };
+              }
+              return { success: true, changes: 1 };
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
+const TENANT_ROW = {
+  id: "t_bright",
+  slug: "bright-smile",
+  name: "Bright Smile Dental",
+  to_number: "+14155550100",
+  vertical_id: "dental",
+  tier_id: "pro",
+  state: "CA",
+  business_name: "Bright Smile Dental",
+  business_hours: "Mon-Fri 08:00-17:00",
+  timezone: "America/Los_Angeles",
+  greeting_override: "Hi, this is the A.I. front desk for Bright Smile Dental.",
+  prompt_override: JSON.stringify({ rules: "Always confirm insurance before quoting prices." }),
+  ai_disclosure_policy: "always",
+  recording_enabled: 1,
+  recording_consent_model: "all_party",
+  calendar_provider: "google",
+  calendar_api_key_ref: "BRIGHT_CALENDAR_KEY",
+  active: 1,
+};
+
+console.log("AI Receptionist verification suite v1.1.0\n");
+
+console.log("[tiers]");
+check("pricing tiers match requested service prices", () => {
+  assert.deepEqual(pricingSummary().map((tier) => tier.id), ["starter", "pro", "custom"]);
+  assert.equal(TIERS[0].setup.min, 250); assert.equal(TIERS[0].setup.max, 500);
+  assert.equal(TIERS[0].retainer.min, 99); assert.equal(TIERS[0].retainer.max, 150);
+  assert.equal(TIERS[1].setup.min, 500); assert.equal(TIERS[1].setup.max, 1000);
+  assert.equal(TIERS[1].retainer.min, 250); assert.equal(TIERS[1].retainer.max, 400);
+  assert.equal(TIERS[2].setup.min, 1500); assert.equal(TIERS[2].setup.max, null);
+  assert.equal(TIERS[2].retainer.min, 500); assert.equal(TIERS[2].retainer.max, null);
+});
+check("feature gates include Starter, Pro and Custom capabilities", () => {
+  assert.equal(FEATURES.length, 14);
+  assert.equal(hasFeature("starter", "live_booking"), false);
+  assert.equal(hasFeature("pro", "live_booking"), true);
+  assert.equal(hasFeature("pro", "multi_location"), false);
+  assert.equal(hasFeature("custom", "multi_location"), true);
+  assert.match(featureGate("starter", "crm_sync").message, /not in the Starter package/);
+  assert.equal(resolveTier("unknown").id, "starter");
+});
+
+console.log("[verticals]");
+check("five vertical packs with unique compliance facts", () => {
+  assert.deepEqual(Object.keys(VERTICALS), ["dental", "chiropractic", "veterinary", "massage", "wellness"]);
+  assert.equal(verticalList().length, 5);
+  for (const vertical of Object.values(VERTICALS)) {
+    assert.ok(vertical.services.length >= 4);
+    assert.ok(vertical.faq.length >= 4);
+    assert.ok(vertical.greeting.includes("A.I."));
+    assert.ok(vertical.compliance.length > 10);
+    assert.ok(vertical.sms.includes("STOP"));
+  }
+  assert.equal(resolveVertical("unknown").id, "dental");
+});
+
+console.log("[receptionist core]");
+check("intent detection covers commercial and safety paths", () => {
+  assert.equal(detectIntent("STOP").intent, "opt_out");
+  assert.equal(isOptOut(" stop "), true);
+  assert.equal(detectIntent("I cannot breathe").intent, "emergency");
+  assert.equal(detectIntent("Can I speak to a human?").intent, "human");
+  assert.equal(detectIntent("I missed your call").intent, "callback");
+  assert.equal(detectIntent("Book an appointment tomorrow").intent, "booking");
+  assert.equal(detectIntent("How much does it cost?").intent, "pricing");
+  assert.equal(detectIntent("Do you take insurance?").intent, "faq");
+});
+check("answer handles opt-out and emergency without side effects", () => {
+  const optOut = answer({ message: "STOP", tierId: "pro" });
+  assert.equal(optOut.intent, "opt_out");
+  assert.ok(optOut.events.some((event) => event.type === "opt_out"));
+  const emergency = answer({ message: "There is swelling and fever", verticalId: "dental", tierId: "custom" });
+  assert.equal(emergency.intent, "emergency");
+  assert.ok(emergency.events.some((event) => event.type === "escalation"));
+  assert.match(emergency.text, /emergency services/);
+});
+check("booking is gated by tier and captured leads are exposed", () => {
+  const starter = answer({ message: "My name is Jordan Lee. Book tomorrow at 10am", tierId: "starter" });
+  assert.equal(starter.intent, "booking");
+  assert.equal(starter.booking, null);
+  assert.ok(starter.events.some((event) => event.type === "feature_gate"));
+  assert.equal(starter.lead.name, "Jordan Lee");
+  const pro = answer({ message: "Book tomorrow at 10am", tierId: "pro", sessionId: "s1" });
+  assert.ok(pro.booking);
+  assert.equal(pro.booking.status, "held");
+  assert.ok(pro.booking.offered.includes("10:30"));
+});
+check("missed-call text only sends for included tiers and respects opt-out", () => {
+  assert.equal(handleMissedCall({ tierId: "starter" }).sent, true);
+  assert.equal(handleMissedCall({ tierId: "custom" }).sent, true);
+  assert.equal(handleMissedCall({ tierId: "starter", phone: "+15550000000", optedOut: true }).sent, false);
+});
+check("call summaries and CRM/follow-up payloads are structured", () => {
+  const summary = createCallSummary({
+    verticalId: "veterinary", tierId: "pro",
+    transcript: [{ role: "caller", text: "My name is Ana, can I book a wellness exam?" }],
+    outcome: { text: "Booked" },
+  });
+  assert.equal(summary.caller, "Ana");
+  assert.equal(summary.reason, "booking");
+  assert.deepEqual(summary.sentTo, ["crm", "email"]);
+  const crm = crmSyncPayload({ lead: { name: "Jordan Lee", phone: "512-555-0199" }, intent: "booking" });
+  assert.equal(crm.fields.firstname, "Jordan");
+  assert.equal(crm.fields.lifecycle_stage, "appointment_requested");
+  assert.match(composeFollowUp({ kind: "outbound" }).body, /Reply STOP/);
+});
+
+console.log("[routing]");
+check("multi-location routing requires Custom tier", () => {
+  const denied = routeInquiry({ tierId: "pro", serviceId: "whitening", intent: "booking" });
+  assert.equal(denied.allowed, false);
+  const allowed = routeInquiry({ tierId: "custom", serviceId: "whitening", intent: "booking", locationId: "main" });
+  assert.equal(allowed.allowed, true);
+  assert.equal(allowed.staff.id, "marcus");
+  assert.equal(locationList().length, 3);
+});
+
+console.log("[integrations]");
+acheck("Twilio HMAC-SHA1 signature verification", async () => {
+  const params = { To: "+15551234567", From: "+15557654321", Body: "Hello" };
+  const url = "https://example.com/webhooks/twilio/sms";
+  const data = url + Object.keys(params).sort().map((key) => `${key}${params[key]}`).join("");
+  const signature = createHmac("sha1", "secret").update(data).digest("base64");
+  assert.equal(await verifyTwilioSignature(url, params, signature, "secret"), true);
+  assert.equal(await verifyTwilioSignature(url, params, signature, "wrong"), false);
+});
+acheck("Stripe HMAC-SHA256 signature and timestamp window", async () => {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const raw = '{"id":"evt_1"}';
+  const signature = createHmac("sha256", "whsec").update(`${timestamp}.${raw}`).digest("hex");
+  assert.equal(await verifyStripeSignature(raw, `t=${timestamp},v1=${signature}`, "whsec"), true);
+  assert.equal(await verifyStripeSignature(raw, `t=${timestamp},v1=${signature}`, "other"), false);
+  assert.equal(await verifyStripeSignature(raw, `t=1,v1=${signature}`, "whsec"), false);
+});
+acheck("Telnyx Ed25519 webhook signature verification", async () => {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const raw = '{"data":{"event_type":"message.received"}}';
+  const signature = sign(null, Buffer.from(`${timestamp}.${raw}`), privateKey).toString("base64");
+  assert.equal(await verifyTelnyxSignature(raw, signature, timestamp, spki), true);
+  assert.equal(await verifyTelnyxSignature(`${raw} `, signature, timestamp, spki), false);
+  assert.equal(await verifyTelnyxSignature(raw, signature, "1", spki), false);
+});
+acheck("shared token and SMS provider selection are deterministic", async () => {
+  const request = new Request("https://example.com/hook?token=abc", { headers: { "x-webhook-token": "abc" } });
+  assert.equal(verifySharedToken(request, "abc"), true);
+  assert.equal(verifySharedToken(request, "wrong"), false);
+  assert.equal(verifySharedToken(new Request("https://example.com/hook?token=abc"), "abc"), false);
+  assert.equal(safeEqual("abc", "abc"), true);
+  assert.equal(safeEqual("abc", "ab"), false);
+  const result = await deliverSms({}, { to: "+15551234567", body: "hello" });
+  assert.equal(result.mode, "dry-run");
+  assert.equal(providerStatus({}).sms, "dry-run");
+  assert.equal(providerStatus({ TWILIO_ACCOUNT_SID: "ACx" }).sms, "configured");
+});
+
+console.log("[store + service]");
+acheck("event store adds, lists and clears", async () => {
+  const store = createStore();
+  await store.add({ type: "faq", channel: "chat", label: "FAQ", detail: "insurance" });
+  assert.equal((await store.list()).length, 1);
+  await store.clear();
+  assert.equal((await store.list()).length, 0);
+});
+acheck("service chat produces canonical jobs without network calls", async () => {
+  const service = createService({});
+  const result = await service.chat({
+    message: "My name is Jordan Lee, email jordan@example.com. Can I book tomorrow at 10am?",
+    tierId: "pro", sessionId: "svc-1",
+  });
+  assert.equal(result.intent, "booking");
+  assert.ok(result.events.some((event) => event.type === "lead"));
+  assert.ok(result.jobs.some((job) => job.kind === "crm"));
+  assert.ok(result.jobs.some((job) => job.kind === "calendar"));
+  assert.ok(result.jobs.every((job) => job.mode === "dry-run"));
+  assert.equal(result.providers.ai, "deterministic-demo");
+});
+acheck("service missed-call, summary and routing paths run", async () => {
+  const service = createService({});
+  const missed = await service.missedCall({ phone: "+15551234567", tierId: "pro" });
+  assert.equal(missed.sent, true);
+  assert.equal(missed.jobs.filter((job) => job.kind === "sms").length, 2);
+  const summary = await service.callSummary({ transcript: [{ role: "caller", text: "Please tell me the price." }], tierId: "pro" });
+  assert.equal(summary.summary.reason, "pricing");
+  const routing = await service.routing({ tierId: "custom", intent: "emergency" });
+  assert.equal(routing.allowed, true);
+});
+
+console.log("[multi-tenancy + compliance]");
+check("phone normalization and tenant row mapping", () => {
+  assert.equal(normalizePhoneNumber("415-555-0100"), "+14155550100");
+  assert.equal(normalizePhoneNumber("+1 (415) 555-0100"), "+14155550100");
+  assert.equal(normalizePhoneNumber(""), "");
+  const tenant = tenantFromRow(TENANT_ROW);
+  assert.equal(tenant.id, "t_bright");
+  assert.equal(tenant.tierId, "pro");
+  assert.equal(tenant.state, "CA");
+  assert.deepEqual(tenant.promptOverride, { rules: "Always confirm insurance before quoting prices." });
+  assert.equal(tenant.calendarApiKeyRef, "BRIGHT_CALENDAR_KEY");
+});
+acheck("D1 resolves tenant from inbound To number", async () => {
+  const resolver = createTenantResolver({ DB: fakeD1({ phone: [TENANT_ROW] }) });
+  const tenant = await resolver.resolveByToNumber("415-555-0100");
+  assert.equal(tenant.id, "t_bright");
+  assert.equal(tenant.tierId, "pro");
+  assert.equal(tenant.source, "d1");
+  assert.equal(calendarCredentialStatus(tenant, { BRIGHT_CALENDAR_KEY: "x" }).configured, true);
+  assert.equal(calendarCredentialStatus(tenant, {}).configured, false);
+});
+acheck("D1 miss and no-D1 paths fall back to env defaults", async () => {
+  const missing = await createTenantResolver({
+    DB: fakeD1({}), DEFAULT_VERTICAL: "veterinary", DEFAULT_TIER: "pro",
+  }).resolveByToNumber("+14155550999");
+  assert.equal(missing.source, "d1-miss");
+  assert.equal(missing.verticalId, "veterinary");
+  assert.equal(missing.tierId, "pro");
+  const noDb = await createTenantResolver({}).resolveByToNumber("+14155550100");
+  assert.equal(noDb.source, "env-without-d1");
+  assert.equal(noDb.toNumber, "+14155550100");
+  assert.equal(defaultTenant({}).id, "default");
+});
+check("compliance policy applies conservative defaults and tenant overrides", () => {
+  assert.equal(normalizeJurisdiction("california"), "CA");
+  assert.equal(ALL_PARTY_JURISDICTIONS.has("CA"), true);
+  assert.equal(AI_DISCLOSURE_JURISDICTIONS.has("UT"), true);
+  const unspecified = complianceForTenant({});
+  assert.equal(unspecified.recordingConsentModel, "all_party");
+  assert.equal(unspecified.needsExplicitConsent, true);
+  assert.equal(unspecified.aiDisclosureRequired, true);
+  const ca = complianceForTenant({ state: "CA" });
+  assert.equal(ca.needsExplicitConsent, true);
+  assert.match(ca.recordingDisclaimer, /consent/);
+  const override = complianceForTenant({ state: "CA", recordingConsentModel: "one_party" });
+  assert.equal(override.recordingConsentModel, "one_party");
+  assert.equal(override.needsExplicitConsent, false);
+  const requiredOnly = complianceForTenant({ state: "TX", aiDisclosurePolicy: "required_only" });
+  assert.equal(requiredOnly.aiDisclosureRequired, false);
+  const greeting = composeGreeting("Hi from our team.", ca, "voice");
+  assert.match(greeting, /A\.I\. assistant/);
+  assert.match(greeting, /consent/);
+  assert.doesNotMatch(composeGreeting("Hi.", ca, "chat"), /consent/);
+  assert.equal(evaluateRecordingConsent("Yes, I consent to recording"), "granted");
+  assert.equal(evaluateRecordingConsent("No, do not record"), "denied");
+  assert.equal(evaluateRecordingConsent("I have no idea"), null);
+  assert.equal(evaluateRecordingConsent("Hello there"), null);
+  assert.equal(complianceEvents(ca).length, 2);
+});
+acheck("tenant greeting, compliance events and calendar secret ref flow through service", async () => {
+  const env = { DB: fakeD1({ phone: [TENANT_ROW] }), CALENDAR_API_KEY: "must-not-leak" };
+  const service = createService(env);
+  const result = await service.chat({
+    message: "Do you take insurance? My name is Jordan Lee.",
+    toNumber: "415-555-0100",
+  });
+  assert.equal(result.context.tenant.id, "t_bright");
+  assert.match(result.greeting, /A\.I\. front desk for Bright Smile Dental/);
+  assert.match(result.text, /A\.I\. assistant/);
+  assert.ok(result.events.some((event) => event.type === "compliance"));
+  assert.ok(result.events.some((event) => event.type === "recording_consent"));
+  assert.ok(result.events.every((event) => !JSON.stringify(event).includes("must-not-leak")));
+  const booked = await service.chat({ message: "Book tomorrow at 10am", toNumber: "415-555-0100" });
+  const calendarJob = booked.jobs.find((job) => job.kind === "calendar");
+  assert.equal(calendarJob.credentialRef, "BRIGHT_CALENDAR_KEY");
+  assert.equal(JSON.stringify(calendarJob).includes("must-not-leak"), false);
+  assert.equal(calendarJob.payload.tenantId, "t_bright");
+});
+acheck("publicTenantConfig never exposes secret values", () => {
+  const tenant = tenantFromRow(TENANT_ROW);
+  const publicConfig = publicTenantConfig(tenant, { BRIGHT_CALENDAR_KEY: "top-secret" });
+  assert.equal(JSON.stringify(publicConfig).includes("top-secret"), false);
+  assert.equal(publicConfig.calendar.ref, "BRIGHT_CALENDAR_KEY");
+  assert.equal(publicConfig.calendar.configured, true);
+});
+
+console.log("[architecture + prompts + agents]");
+check("integration matrix covers every declared capability", () => {
+  const matrix = integrationMatrix();
+  assert.equal(matrix.capabilities.length, 10);
+  assert.equal(matrix.adapters.length, 13);
+  assert.ok(matrix.adapters.every((adapter) => adapter.id && adapter.route));
+  assert.deepEqual(Object.keys(matrix.contract.canonicalJob), ["kind", "payload", "to", "body"]);
+  assert.ok(matrix.adapters.some((adapter) => adapter.capability === "multi_tenancy"));
+  assert.ok(matrix.adapters.some((adapter) => adapter.capability === "compliance"));
+});
+check("grounded prompts include tenant hours, prompts and compliance", () => {
+  const tenant = tenantFromRow(TENANT_ROW);
+  const compliance = complianceForTenant(tenant);
+  const prompt = buildAgentSystemPrompt("dental", "pro", { tenant, compliance });
+  assert.match(prompt, /Bright Smile Dental/);
+  assert.match(prompt, /Mon-Fri 08:00-17:00/);
+  assert.match(prompt, /Always confirm insurance/);
+  assert.match(prompt, /BRIGHT_CALENDAR_KEY/);
+  assert.match(prompt, /all_party/);
+  assert.doesNotMatch(prompt, /top-secret/);
+  const base = buildAgentSystemPrompt("dental", "pro");
+  assert.match(base, /never invent availability, prices/);
+  assert.match(base, /hygiene visit/);
+  const grounded = buildGroundedMessage({ text: "Booked at 9", events: [], intent: "booking" }, "dental");
+  assert.match(grounded, /preserve every fact/);
+  assert.match(grounded, /Detected intent: booking/);
+});
+acheck("cloudflare entrypoints use official SDKs and export both Agent classes", async () => {
+  const agentSource = await readFile(new URL("../src/agent.mjs", import.meta.url), "utf8");
+  const workerSource = await readFile(new URL("../src/worker.mjs", import.meta.url), "utf8");
+  assert.match(agentSource, /export class ReceptionistAgent extends Agent/);
+  assert.match(agentSource, /export class PhoneReceptionistAgent extends VoiceAgentBase/);
+  assert.match(agentSource, /outputFormat: "pcm_16000"/);
+  assert.match(workerSource, /export \{ ReceptionistAgent, PhoneReceptionistAgent \}/);
+  assert.match(workerSource, /routeAgentRequest/);
+  assert.match(workerSource, /TwilioAdapter\.handleRequest\(request, env, "PHONE_RECEPTIONIST", options\)/);
+  assert.match(workerSource, /new TelnyxJWTEndpoint/);
+});
+check("agent catalog is provider-neutral and node-safe", () => {
+  const catalog = agentCatalog();
+  assert.ok(typeof catalog === "object");
+  assert.ok(catalog.text.routes[0].includes("RECEPTIONIST"));
+  assert.ok(catalog.voice.routes[0].includes("PHONE_RECEPTIONIST"));
+});
+
+console.log("[worker core HTTP contract]");
+acheck("worker core health, tiers, integrations and route map", async () => {
+  const response = await core.fetch(new Request("https://example.com/api/health"), {});
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.version, VERSION);
+  assert.equal(VERSION, "1.1.0");
+  assert.equal(body.multiTenant, true);
+  assert.deepEqual(body.tiers, ["starter", "pro", "custom"]);
+  assert.equal(body.verticals.length, 5);
+  assert.ok(routeMap().some((route) => route.includes("/twilio/voice")));
+  const tiers = await (await core.fetch(new Request("https://example.com/api/tiers"), {})).json();
+  assert.equal(tiers.tiers.length, 3);
+  const integrations = await (await core.fetch(new Request("https://example.com/api/integrations"), {})).json();
+  assert.equal(integrations.capabilities.length, 10);
+});
+acheck("worker core resolves tenant by To number without leaking secrets", async () => {
+  const response = await core.fetch(
+    new Request("https://example.com/api/tenants/resolve?to=415-555-0100"),
+    { DB: fakeD1({ phone: [TENANT_ROW] }), BRIGHT_CALENDAR_KEY: "do-not-print", ALLOW_UNAUTHENTICATED_ADMIN: "true" },
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.normalizedTo, "+14155550100");
+  assert.equal(body.tenant.id, "t_bright");
+  assert.equal(body.tenant.calendar.configured, true);
+  assert.equal(JSON.stringify(body).includes("do-not-print"), false);
+});
+acheck("worker core chat uses To-number tenant and compliance greeting", async () => {
+  const response = await core.fetch(new Request("https://example.com/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ message: "Do you take insurance?", toNumber: "415-555-0100" }),
+  }), { DB: fakeD1({ phone: [TENANT_ROW] }) });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.intent, "faq");
+  assert.match(body.greeting, /Bright Smile Dental/);
+  assert.equal(body.context.tenant.id, "t_bright");
+  assert.ok(body.events.length >= 1);
+});
+acheck("worker core admin endpoint rejects missing or wrong token", async () => {
+  const env = { ADMIN_TOKEN: "expected" };
+  const missing = await core.fetch(new Request("https://example.com/api/admin/clear", { method: "POST" }), env);
+  assert.equal(missing.status, 401);
+  const wrong = await core.fetch(new Request("https://example.com/api/admin/clear", {
+    method: "POST", headers: { "x-admin-token": "wrong" },
+  }), env);
+  assert.equal(wrong.status, 401);
+  const allowed = await core.fetch(new Request("https://example.com/api/admin/clear?token=expected", {
+    method: "POST",
+  }), env);
+  assert.equal(allowed.status, 200);
+});
+acheck("worker core Twilio webhook verifies signature and routes by To", async () => {
+  const url = "https://example.com/webhooks/twilio/sms";
+  const params = { Body: "Do you take insurance?", From: "+15551234567", To: "+14155550100" };
+  const raw = new URLSearchParams(params).toString();
+  const data = url + Object.keys(params).sort().map((key) => `${key}${params[key]}`).join("");
+  const signature = createHmac("sha1", "secret").update(data).digest("base64");
+  const valid = await core.fetch(new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": signature },
+    body: raw,
+  }), { DB: fakeD1({ phone: [TENANT_ROW] }), TWILIO_AUTH_TOKEN: "secret" });
+  assert.equal(valid.status, 200);
+  assert.match(await valid.text(), /A\.I\. assistant/);
+  const invalid = await core.fetch(new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "bad" },
+    body: raw,
+  }), { TWILIO_AUTH_TOKEN: "secret" });
+  assert.equal(invalid.status, 403);
+});
+acheck("worker core generic webhook and unknown route behave deterministically", async () => {
+  const unauthorized = await core.fetch(new Request("https://example.com/webhooks/generic", {
+    method: "POST", body: "{}",
+  }), { WEBHOOK_TOKEN: "abc" });
+  assert.equal(unauthorized.status, 401);
+  const authorized = await core.fetch(new Request("https://example.com/webhooks/generic", {
+    method: "POST", headers: { "x-webhook-token": "abc" }, body: '{"tenantId":"t_bright"}',
+  }), { WEBHOOK_TOKEN: "abc" });
+  assert.equal(authorized.status, 200);
+  const notFound = await core.fetch(new Request("https://example.com/nope"), {});
+  assert.equal(notFound.status, 404);
+});
+
+console.log("[v1.1 hardening]");
+check("carrier-standard opt-out keywords are normalized", () => {
+  for (const value of ["STOP", "stop.", "STOPALL", "stop all", "Unsubscribe", "END", "QUIT", "CANCEL", "REVOKE", "OPTOUT", "opt out"]) {
+    assert.equal(isOptOut(value), true, `opt-out not recognized: ${value}`);
+  }
+  assert.equal(isOptOut("stopping by tomorrow"), false);
+  assert.equal(isOptOut("no idea"), false);
+});
+check("booking wording in person does not trigger human handoff", () => {
+  assert.equal(detectIntent("Can I come in person for a cleaning?").intent, "booking");
+  assert.equal(detectIntent("Can I speak to a human?").intent, "human");
+});
+acheck("D1 event writes keep unique ids and tenant attribution", async () => {
+  const db = recordingD1();
+  const store = createStore({ DB: db });
+  await store.add({ id: "evt-fixed", type: "chat", tenant_id: "t_alpha", to_number: "+14155550100" });
+  await store.add({ type: "chat", tenant_id: "t_alpha" });
+  assert.match(db.calls[0].sql, /tenant_id/);
+  assert.match(db.calls[0].sql, /to_number/);
+  assert.equal(db.calls[0].params[9], "t_alpha");
+  assert.equal(db.calls[0].params[10], "+14155550100");
+  const anonDb = recordingD1();
+  const anonStore = createStore({ DB: anonDb });
+  await anonStore.add({ type: "chat" });
+  await anonStore.add({ type: "chat" });
+  assert.notEqual(anonDb.calls[0].params[0], anonDb.calls[1].params[0]);
+});
+acheck("persisted opt-out suppresses missed-call and callback SMS jobs", async () => {
+  const store = createStore({});
+  await store.addOptOut("512-555-0199", "test");
+  const service = createService({}, { store });
+  const missed = await service.missedCall({ phone: "512-555-0199", tierId: "pro" });
+  assert.equal(missed.sent, false);
+  assert.ok(missed.events.some((event) => event.type === "opt_out"));
+  const callback = await service.chat({ message: "Text me back", phone: "512-555-0199", tierId: "pro" });
+  assert.equal(callback.jobs.some((job) => job.kind === "sms"), false);
+});
+acheck("late opt-out suppresses a queued SMS at dispatch", async () => {
+  const store = createStore({});
+  const queued = [];
+  const service = createService({}, { store, enqueue: async (job) => queued.push(job) });
+  const callback = await service.chat({ message: "Text me back", phone: "512-555-0201", tierId: "pro" });
+  const smsJob = callback.jobs.find((job) => job.kind === "sms");
+  assert.ok(smsJob, "expected a queued SMS job before opt-out");
+  assert.ok(queued.some((job) => job.kind === "sms"));
+  await store.addOptOut("512-555-0201", "late-stop");
+  const dispatched = await service.dispatch(smsJob);
+  assert.equal(dispatched.mode, "opt_out_suppressed");
+  assert.equal(dispatched.suppressed, true);
+});
+acheck("D1 opt-out write failure is explicit and does not grant a memory opt-out", async () => {
+  const db = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            async run() { throw new Error("d1 unavailable"); },
+            async all() { return { results: [] }; },
+          };
+        },
+      };
+    },
+  };
+  const store = createStore({ DB: db });
+  const result = await store.addOptOut("512-555-0202", "test");
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "d1_write_failed");
+});
+acheck("D1 opt-out read failure fails closed for SMS", async () => {
+  const db = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            async all() { throw new Error("d1 unavailable"); },
+            async run() { return { success: true }; },
+          };
+        },
+      };
+    },
+  };
+  const store = createStore({ DB: db });
+  assert.equal(await store.isOptedOut("512-555-0203"), true);
+});
+acheck("emergency answers declare an escalation side effect", async () => {
+  const service = createService({});
+  const result = await service.chat({ message: "I cannot breathe", tierId: "pro" });
+  assert.equal(result.intent, "emergency");
+  assert.ok(result.jobs.some((job) => job.kind === "escalation"));
+});
+acheck("admin endpoints fail closed when ADMIN_TOKEN is unset", async () => {
+  const url = "https://example.com/api/admin/clear";
+  const denied = await core.fetch(new Request(url, { method: "POST" }), {});
+  assert.equal(denied.status, 401);
+  const allowed = await core.fetch(new Request(url, { method: "POST" }), {
+    ALLOW_UNAUTHENTICATED_ADMIN: "true",
+  });
+  assert.equal(allowed.status, 200);
+});
+acheck("duplicate Twilio webhook deliveries are acknowledged once", async () => {
+  const env = { WEBHOOK_TOKEN: "unused", TWILIO_AUTH_TOKEN: "secret" };
+  const requestFor = (sid) => {
+    const url = "https://example.com/webhooks/twilio/sms";
+    const params = { Body: "STOP", From: "+15551234567", MessageSid: sid, To: "+14155550100" };
+    const data = url + Object.keys(params).sort().map((key) => `${key}${params[key]}`).join("");
+    const signature = createHmac("sha1", "secret").update(data).digest("base64");
+    return new Request(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": signature },
+      body: new URLSearchParams(params).toString(),
+    });
+  };
+  const first = await core.fetch(requestFor("SM-v11-1"), env, {});
+  assert.equal(first.status, 200);
+  assert.match(await first.text(), /opted out/);
+  const duplicate = await core.fetch(requestFor("SM-v11-1"), env, {});
+  assert.equal(duplicate.status, 200);
+  assert.doesNotMatch(await duplicate.text(), /opted out/);
+});
+acheck("webhook idempotency survives a fresh store over persistent D1", async () => {
+  const db = dedupeD1();
+  const first = await createStore({ DB: db }).recordWebhook("twilio", "SM-persist-v11");
+  const afterRestart = await createStore({ DB: db }).recordWebhook("twilio", "SM-persist-v11");
+  assert.equal(first, true);
+  assert.equal(afterRestart, false);
+});
+acheck("malformed Telnyx JSON returns 400 without internals", async () => {
+  const response = await core.fetch(new Request("https://example.com/webhooks/telnyx/sms", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-webhook-token": "abc" },
+    body: "{bad-json",
+  }), { WEBHOOK_TOKEN: "abc" }, {});
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error, "invalid_json");
+  assert.equal(JSON.stringify(body).includes("bad-json"), false);
+});
+acheck("internal errors return a request id but no exception detail", async () => {
+  const response = await core.fetch(new Request("https://example.com/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  }), {}, {}, {
+    tenantResolver: { resolveByToNumber() { throw new Error("SECRET_SQL_DETAIL"); } },
+  });
+  assert.equal(response.status, 500);
+  const body = await response.json();
+  assert.equal(body.error, "internal_error");
+  assert.ok(body.requestId);
+  assert.equal(JSON.stringify(body).includes("SECRET_SQL_DETAIL"), false);
+});
+acheck("queue consumer acks success and retries failed side effects", async () => {
+  let acked = 0;
+  let retried = 0;
+  const messages = [
+    { body: { kind: "unknown_job", payload: {} }, ack() { acked += 1; }, retry() { retried += 1; } },
+    { body: { kind: "event", payload: { type: "queue_ok", detail: "ok" } }, ack() { acked += 1; }, retry() { retried += 1; } },
+  ];
+  await core.queue({ messages }, {});
+  assert.equal(retried, 1);
+  assert.equal(acked, 1);
+});
+acheck("agent guard, queue shape and release builder are v1.1 hardened", async () => {
+  const agentSource = await readFile(new URL("../src/agent.mjs", import.meta.url), "utf8");
+  assert.match(agentSource, /agentAdminAuthorized/);
+  assert.match(agentSource, /kind: "event"/);
+  assert.match(agentSource, /kind: "crm"/);
+  const buildSource = await readFile(new URL("../tools/build-release.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(buildSource, /\/home\/aj\/Desktop/);
+  assert.match(buildSource, /package\.json/);
+  assert.match(buildSource, /wrangler\.jsonc/);
+});
+acheck("dev vars example declares every non-binding env var read by src", async () => {
+  const sourceFiles = ["worker-core.mjs", "agent.mjs", "service.mjs", "integrations.mjs", "tenants.mjs", "phrasing.mjs", "prompt.mjs"];
+  const bindings = new Set(["DB", "AI", "ASSETS", "SIDE_EFFECTS", "RECEPTIONIST", "PHONE_RECEPTIONIST"]);
+  const used = new Set();
+  for (const file of sourceFiles) {
+    const source = await readFile(new URL(`../src/${file}`, import.meta.url), "utf8");
+    for (const match of source.matchAll(/\benv\.([A-Z][A-Z0-9_]*)/g)) used.add(match[1]);
+  }
+  const example = await readFile(new URL("../.dev.vars.example", import.meta.url), "utf8");
+  const declared = new Set([...example.matchAll(/^\s*([A-Z][A-Z0-9_]*)=/gm)].map((match) => match[1]));
+  const missing = [...used].filter((name) => !bindings.has(name) && !declared.has(name));
+  assert.deepEqual(missing, []);
+});
+
+
+console.log("[reviewer regression fixes]");
+check("event records normalize camelCase queue attribution", () => {
+  const record = normalizeEventRecord({
+    tenantId: "t_beta", toNumber: "+14155550199", sessionId: "q-1",
+    verticalId: "dental", tierId: "pro",
+  });
+  assert.equal(record.tenant_id, "t_beta");
+  assert.equal(record.to_number, "+14155550199");
+  assert.equal(record.session_id, "q-1");
+  assert.equal(record.vertical, "dental");
+  assert.equal(record.tier, "pro");
+});
+acheck("event writes report DB failure so the queue can retry", async () => {
+  const failingDb = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            async all() { return { results: [] }; },
+            async run() { throw new Error("simulated D1 outage"); },
+          };
+        },
+      };
+    },
+  };
+  const store = createStore({ DB: failingDb });
+  const record = await store.add({ type: "chat", tenant_id: "t_beta" });
+  assert.equal(record.ok, false);
+  const service = createService({}, { store });
+  const dispatched = await service.dispatch({ kind: "event", payload: { type: "chat" } });
+  assert.equal(dispatched.ok, false);
+});
+acheck("created_at uses one D1-compatible timestamp format", async () => {
+  const record = await createStore().add({ type: "chat" });
+  assert.match(record.created_at, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+});
+acheck("webhook dedupe uses the INSERT result under concurrency", async () => {
+  const db = dedupeD1();
+  const results = await Promise.all([
+    createStore({ DB: db }).recordWebhook("twilio", "SM-concurrent"),
+    createStore({ DB: db }).recordWebhook("twilio", "SM-concurrent"),
+  ]);
+  assert.equal(results.filter(Boolean).length, 1);
+});
+acheck("escalation delivery requires a signing token and a safe URL", async () => {
+  const unsigned = await deliverEscalation(
+    { ESCALATION_WEBHOOK_URL: "https://oncall.example.com/hook" },
+    { reason: "emergency" },
+  );
+  assert.equal(unsigned.ok, false);
+  assert.equal(unsigned.reason, "escalation_token_required");
+  const unsafe = await deliverEscalation(
+    { ESCALATION_WEBHOOK_URL: "https://[::1]/hook", ESCALATION_WEBHOOK_TOKEN: "secret" },
+    { reason: "emergency" },
+  );
+  assert.equal(unsafe.ok, false);
+  assert.equal(unsafe.reason, "unsafe_webhook_url");
+  assert.equal(safeWebhookUrl("https://[::ffff:127.0.0.1]/hook"), null);
+  assert.equal(safeWebhookUrl("https://[2606:4700::1111]/hook"), "https://[2606:4700::1111]/hook");
+});
+check("recording consent state gates transcript retention", () => {
+  const allParty = complianceForTenant({ state: "CA" });
+  const granted = applyRecordingConsent({}, "Yes, I consent to recording", allParty);
+  assert.equal(granted.status, "granted");
+  assert.equal(granted.allowRecording, true);
+  assert.equal(granted.events.length, 1);
+  const denied = applyRecordingConsent({}, "No, do not record", allParty);
+  assert.equal(denied.status, "denied");
+  assert.equal(denied.allowRecording, false);
+  const oneParty = complianceForTenant({ recordingConsentModel: "one_party" });
+  assert.equal(applyRecordingConsent({}, "No, do not record", oneParty).allowRecording, true);
+});
+check("recording consent filters nonessential voice jobs on every path", () => {
+  const jobs = [
+    { kind: "event", payload: { type: "note" } },
+    { kind: "escalation", payload: { reason: "urgent" } },
+    { kind: "crm", payload: {} },
+    { kind: "email", payload: {} },
+    { kind: "sms", payload: {} },
+  ];
+  assert.deepEqual(consentFilteredJobs(jobs, true).map((job) => job.kind), ["event", "escalation", "crm", "email", "sms"]);
+  assert.deepEqual(consentFilteredJobs(jobs, false).map((job) => job.kind), ["event", "escalation"]);
+});
+check("voice scripts add opt-out language when a number is collected", () => {
+  const script = withVoiceOptOut("May I have your phone number to text the confirmation?");
+  assert.match(script, /Reply STOP/i);
+  assert.equal(withVoiceOptOut("What day works best?"), "What day works best?");
+});
+check("timezone-aware business window does not depend on Workers UTC", () => {
+  const fridayAfternoonUtc = new Date("2026-11-27T20:15:00Z");
+  const fridayEveningLocal = new Date("2026-11-28T01:15:00Z");
+  assert.equal(timeWindow(fridayAfternoonUtc, { timezone: "America/New_York" }).afterHours, false);
+  assert.equal(timeWindow(fridayEveningLocal, { timezone: "America/New_York" }).afterHours, true);
+});
+acheck("public side effects are blocked when live credentials are configured", async () => {
+  const liveEnv = { CRM_WEBHOOK_URL: "https://crm.example.com/hook" };
+  const denied = await core.fetch(new Request("https://example.com/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ message: "Do you take insurance?" }),
+  }), liveEnv);
+  assert.equal(denied.status, 401);
+  const allowedBody = await (await core.fetch(new Request("https://example.com/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ message: "Do you take insurance?" }),
+  }), { ...liveEnv, ALLOW_UNAUTHENTICATED_ADMIN: "true" })).json();
+  assert.equal(allowedBody.intent, "faq");
+});
+acheck("Twilio voice upgrade requires a signature or explicit lab opt-in", async () => {
+  const url = "https://example.com/twilio/voice?To=%2B14155550100";
+  let verifiedTarget = null;
+  const hooks = {
+    twilioVoice(_request, _env, verified) {
+      verifiedTarget = verified?.to || null;
+      return new Response("upgraded", { status: 200 });
+    },
+  };
+  const lab = await core.fetch(new Request(url), { ALLOW_UNAUTHENTICATED_ADMIN: "true" }, {}, hooks);
+  assert.equal(lab.status, 200);
+  assert.equal(verifiedTarget, "+14155550100");
+  const rejected = await core.fetch(new Request(url), { TWILIO_AUTH_TOKEN: "secret" }, {}, hooks);
+  assert.equal(rejected.status, 403);
+  const signature = createHmac("sha1", "secret").update(url).digest("base64");
+  const signed = await core.fetch(new Request(url, { headers: { "x-twilio-signature": signature } }), { TWILIO_AUTH_TOKEN: "secret" }, {}, hooks);
+  assert.equal(signed.status, 200);
+});
+acheck("exhausted queue jobs are recorded and acked instead of looping", async () => {
+  let acked = 0;
+  let retried = 0;
+  await core.queue({
+    messages: [{
+      attempts: 5,
+      body: { kind: "unknown_job", payload: { tenantId: "t_beta" } },
+      ack() { acked += 1; },
+      retry() { retried += 1; },
+    }],
+  }, { QUEUE_MAX_RETRIES: "5" });
+  assert.equal(acked, 1);
+  assert.equal(retried, 0);
+});
+acheck("voice agent source enforces disclosure, consent, tier and job forwarding", async () => {
+  const agentSource = await readFile(new URL("../src/agent.mjs", import.meta.url), "utf8");
+  assert.match(agentSource, /await this\.speak\(connection, announced\)/);
+  assert.match(agentSource, /applyRecordingConsent/);
+  assert.match(agentSource, /const jobs = consentFilteredJobs\(\[/);
+  assert.match(agentSource, /hasFeature\(tierId, "voice_247"\)/);
+  assert.match(agentSource, /result\.jobs/);
+  assert.match(agentSource, /kind: "escalation"/);
+  assert.doesNotMatch(agentSource, /agentState: this\.state/);
+  const workerSource = await readFile(new URL("../src/worker.mjs", import.meta.url), "utf8");
+  assert.match(workerSource, /onBeforeConnect/);
+  assert.doesNotMatch(workerSource, /authorize: async \(\) => true/);
+});
+acheck("deployment templates avoid hardcoded defaults and shared queue names", async () => {
+  const configSource = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  const config = JSON.parse(configSource);
+  assert.ok(config.queues.producers[0].queue.includes(config.name));
+  assert.ok(config.queues.producers[1].queue.includes(config.name));
+  assert.ok(config.d1_databases[0].database_name.includes(config.name));
+  assert.equal(config.vars.QUEUE_MAX_RETRIES, "5");
+  const terraform = await readFile(new URL("../deploy/terraform/main.tf", import.meta.url), "utf8");
+  assert.match(terraform, /variable "default_vertical"/);
+  assert.match(terraform, /variable "default_tier"/);
+  assert.doesNotMatch(terraform, /text = "dental"/);
+  assert.doesNotMatch(terraform, /text = "starter"/);
+  const schema = await readFile(new URL("../schema.sql", import.meta.url), "utf8");
+  assert.match(schema, /0002_v1_1\.sql/);
+  const demoSource = await readFile(new URL("../tools/demo-server.mjs", import.meta.url), "utf8");
+  assert.match(demoSource, /server\.listen\(port, "127\.0\.0\.1"/);
+  assert.match(demoSource, /process\.once\("SIGTERM", shutdown\)/);
+});
+
+console.log("[live demo server]");
+acheck("demo server serves UI and all credential-free endpoints", async () => {
+  const child = spawn(process.execPath, ["tools/demo-server.mjs"], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    env: { ...process.env, PORT: "0" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`demo server startup timeout: ${output}`)), 10000);
+    child.stdout.on("data", (chunk) => {
+      output += chunk.toString();
+      const match = output.match(/http:\/\/localhost:(\d+)/);
+      if (match) { clearTimeout(timer); resolve(Number(match[1])); }
+    });
+    child.stderr.on("data", (chunk) => { output += chunk.toString(); });
+    child.on("exit", (code) => { clearTimeout(timer); reject(new Error(`demo server exited ${code}: ${output}`)); });
+  });
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    const page = await fetch(base);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Front desk chat/);
+    const health = await (await fetch(`${base}/api/health`)).json();
+    assert.equal(health.mode, "credential-free-demo");
+    const chat = await (await fetch(`${base}/api/chat`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Book tomorrow at 10am", tierId: "pro" }),
+    })).json();
+    assert.match(chat.intent, /booking|appointment_request/);
+    assert.ok(chat.booking);
+    const voice = await (await fetch(`${base}/api/voice/connect`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    })).json();
+    assert.equal(voice.mode, "simulated-voice");
+    assert.ok(voice.summary.actionItems.length >= 3);
+    const seed = await (await fetch(`${base}/api/demo/seed`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    })).json();
+    assert.ok(seed.seeded >= 3);
+    assert.ok(seed.turns.every((turn) => typeof turn.intent === "string"));
+    assert.ok(seed.turns.some((turn) => turn.specialty));
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
+
+
+// --- v1.1 specialty-content regression pass (strict independent audit) ---
+check("tier gate preserves safety sentences in gated replies", () => {
+  const result = runRules([{
+    id: "safety_probe",
+    intent: "probe",
+    test: () => true,
+    reply: "Call emergency services immediately. I can hold a slot.",
+    booking: () => ({ status: "held" }),
+    events: [],
+  }], "probe", { tierId: "starter", channel: "chat" });
+  assert.equal(result.booking, null);
+  assert.match(result.replyText, /Call emergency services immediately/);
+  assert.ok(result.events.some((event) => event.type === "feature_gate"));
+});
+
+check("emergency handoff script does not claim unsent caller details", () => {
+  const scenario = SPECIALTY.scenario.find((item) => item.expectPriority === "urgent");
+  assert.ok(scenario, "specialty must declare an urgent scenario");
+  for (const tierId of ["starter", "pro"]) {
+    const result = specialtyDecide(scenario.message, { tierId, channel: "chat", message: scenario.message });
+    assert.match(result.replyText, /emergency services|emergency hospital|urgent medical care|nearest emergency/i, `${tierId}: ${scenario.message}`);
+    assert.doesNotMatch(result.replyText, /with your number and (the exact words|the signs) you (used|described)/i);
+  }
+});
+
+acheck("demo selects the build default vertical", async () => {
+  const source = await readFile(new URL("../public/demo.js", import.meta.url), "utf8");
+  assert.match(source, /\$\("#vertical"\)\.value = meta\.vertical;/);
+});
+
+acheck("static quick prompts are specialty-neutral", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /Can I book a cleaning tomorrow at 10am\?|I have swelling and a fever/);
+});
+
+check("new-patient LTV copy is labeled as an assumption", () => {
+  assert.match(SPECIALTY.focus, /assumption/i);
+  assert.ok(SPECIALTY.kpis.some((item) => /assumption/i.test(item)));
+  assert.equal(Object.hasOwn(SPECIALTY, "greetingAddendum"), false);
+});
+
+acheck("demo applies specialty selection after vertical options are rendered", async () => {
+  const source = await readFile(new URL("../public/demo.js", import.meta.url), "utf8");
+  const options = source.indexOf('$("#vertical").innerHTML =');
+  const render = source.indexOf("renderSpecialty(specialty);");
+  assert.ok(options > -1, "vertical options must be rendered");
+  assert.ok(render > -1, "specialty metadata must be rendered");
+  assert.ok(options < render, "specialty preselection must run after options exist");
+  assert.match(source, /\$\("#vertical"\)\.value = meta\.vertical;/);
+});
+
+acheck("optional model phrasing has explicit token and time budgets", async () => {
+  const source = await readFile(new URL("../src/phrasing.mjs", import.meta.url), "utf8");
+  assert.match(source, /USE_AI_PHRASE !== "true"/);
+  assert.match(source, /AbortSignal\.timeout\(8000\)/);
+  assert.match(source, /maxOutputTokens: 300/);
+  assert.match(source, /return result\.text/);
+});
+
+await asyncChain;
+console.log(`\n${passed} checks passed`);
+if (failures.length) {
+  console.error(`${failures.length} checks failed`);
+  for (const failure of failures) console.error(`- ${failure.name}: ${failure.error.stack || failure.error.message}`);
+  process.exit(1);
+}

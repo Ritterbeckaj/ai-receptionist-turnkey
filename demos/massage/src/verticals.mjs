@@ -102,6 +102,7 @@ export const VERTICALS = Object.freeze({
     ],
     faq: [
       { q: "How early should I arrive?", a: "Please arrive ten minutes early for your first visit so we can complete a short intake." },
+      { q: "How much does a 60 minute session cost?", a: "I can confirm current session pricing for you; rates vary by duration and therapist. We do not quote a fixed price over the phone." },
       { q: "Do you offer couples sessions?", a: "Yes, couples sessions can be booked by phone or chat. Ask for the next available block." },
       { q: "What is your cancellation policy?", a: "Please cancel at least 24 hours before your appointment to avoid a fee." },
       { q: "Do you validate parking?", a: "We validate parking in the garage next door. Ask the front desk when you arrive." },

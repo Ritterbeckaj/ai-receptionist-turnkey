@@ -1,28 +1,65 @@
 # Local demo uses none of these. Copy to .dev.vars only for authenticated Cloudflare dev.
+# Admin routes are denied unless ADMIN_TOKEN is set. For a credential-free local lab only,
+# ALLOW_UNAUTHENTICATED_ADMIN=true explicitly reopens them; do not use in production.
 ADMIN_TOKEN=
+ALLOW_UNAUTHENTICATED_ADMIN=
+ALLOW_UNAUTHENTICATED_AGENT_ADMIN=
+VOICE_UPGRADE_TOKEN=
+ALLOW_WORKERS_AI_TELEPHONY=
+QUEUE_MAX_RETRIES=5
+DEMO_ADMIN_TOKEN=
 
-# Workers AI / AI Gateway
+# Binding names (configured in wrangler.jsonc, not secrets)
+DB=
+AI=
+ASSETS=
+SIDE_EFFECTS=
+RECEPTIONIST=
+PHONE_RECEPTIONIST=
+SECRETS=
+
+# Defaults and public configuration
+DEFAULT_VERTICAL=
+DEFAULT_TIER=
+DEFAULT_STATE=
+DEFAULT_TO_NUMBER=
 MODEL_ID=@cf/meta/llama-3.1-8b-instruct
 AI_GATEWAY_ID=default
+STT_MODEL=@cf/deepgram/flux
+TTS_MODEL=@cf/deepgram/aura-1
+ALLOWED_ORIGIN=*
+USE_AI_PHRASE=
+AI_DISCLOSURE_POLICY=always
+RECORDING_ENABLED=true
+RECORDING_CONSENT_MODEL=
 
-# Twilio SMS and server-side voice
+# Twilio SMS, server-side voice and inbound webhooks
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
 TWILIO_FROM_NUMBER=
 
-# Telnyx SMS and browser WebRTC voice
+# Telephony voice upgrade. Twilio signatures take precedence when configured;
+# VOICE_UPGRADE_TOKEN is for Telnyx WebRTC and lab WebSocket upgrades.
+# Twilio/Telnyx DO agents require ElevenLabs PCM TTS unless the explicit lab
+# override ALLOW_WORKERS_AI_TELEPHONY=true is set (Workers AI emits MP3).
+# Telnyx SMS, browser WebRTC voice and inbound webhooks
 TELNYX_API_KEY=
 TELNYX_FROM_NUMBER=
 TELNYX_CREDENTIAL_CONNECTION_ID=
+TELNYX_PUBLIC_KEY=
+SMS_PROVIDER=
 
 # PCM TTS for Twilio telephony (Workers AI TTS returns MP3 and is not compatible)
 ELEVENLABS_API_KEY=
 ELEVENLABS_VOICE_ID=21m00Tcm4TlvDq8ikWAM
 
-# Side-effect webhooks
+# Side-effect webhooks. URLs must be HTTPS and must not target localhost/private IPs.
 CRM_WEBHOOK_URL=
 EMAIL_WEBHOOK_URL=
 CALENDAR_WEBHOOK_URL=
+CALENDAR_API_KEY=
+WEBHOOK_TOKEN=
 
 # Optional escalation routing
 ESCALATION_WEBHOOK_URL=
+ESCALATION_WEBHOOK_TOKEN=

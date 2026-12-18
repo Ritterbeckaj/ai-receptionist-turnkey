@@ -1,10 +1,10 @@
 /**
- * Deterministic release builder for Dental Emergency & New Patient Receptionist.
+ * Deterministic, self-contained release builder.
  *
  * Produces one sanitized ZIP containing source, tests, docs, deploy assets,
  * demo UI and reproducible config. No credentials, build output or node_modules.
- * Determinism: fixed mtime, sorted file list, zip -X -D (no host metadata,
- * no directory entries). Run twice and compare SHA256.
+ * Package metadata comes from package.json; the vertical comes from wrangler.jsonc.
+ * External desktop copies are opt-in via RELEASE_COPY_DIRS (comma-separated).
  *
  * Run: npm run build:release
  */
@@ -16,12 +16,21 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const releaseDir = path.join(root, "release");
-const desktopDirs = [path.join(process.env.HOME || "/root", "Desktop"), "/home/aj/Desktop"];
 const excluded = new Set([
-  "release", ".git", "node_modules", "dist", ".dev.vars", ".DS_Store",
+  "release", ".git", "node_modules", "dist", ".dev.vars", ".wrangler", ".DS_Store",
 ]);
-const FIXED_MTIME = new Date("2026-11-27T00:00:00.000Z");
-const archiveName = "ai-receptionist-dentist-1.0.0.zip";
+const FIXED_MTIME = new Date("2026-11-28T00:00:00.000Z");
+
+const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+const wrangler = JSON.parse(await readFile(path.join(root, "wrangler.jsonc"), "utf8"));
+const version = String(pkg.version || "1.1.0");
+const name = String(pkg.name || "ai-receptionist");
+const vertical = String(wrangler?.vars?.DEFAULT_VERTICAL || "unknown");
+const archiveName = `${name}-${version}.zip`;
+const desktopDirs = String(process.env.RELEASE_COPY_DIRS || "")
+  .split(",")
+  .map((item) => item.trim())
+  .filter(Boolean);
 
 async function copyTree(src, dst) {
   await mkdir(dst, { recursive: true });
@@ -57,8 +66,6 @@ function fileList(file) {
 }
 
 await mkdir(releaseDir, { recursive: true });
-for (const desktopDir of desktopDirs) await mkdir(desktopDir, { recursive: true });
-
 const stage = path.join(releaseDir, "stage");
 await rm(stage, { recursive: true, force: true });
 await copyTree(root, stage);
@@ -73,31 +80,35 @@ execFileSync("zip", ["-X", "-D", "-q", archive, "-@"], {
   input: `${stagedFiles.join("\n")}\n`,
 });
 
-for (const desktopDir of desktopDirs) await cp(archive, path.join(desktopDir, archiveName));
+for (const desktopDir of desktopDirs) {
+  await mkdir(desktopDir, { recursive: true });
+  await cp(archive, path.join(desktopDir, archiveName));
+}
 
 const files = fileList(archive);
 const hash = await sha256(archive);
 const manifest = {
-  product: "ai-receptionist-dentist",
-  version: "1.0.0",
+  product: name,
+  version,
+  vertical,
   deterministicMtime: FIXED_MTIME.toISOString(),
   archive: `release/${archiveName}`,
-  desktopCopies: desktopDirs.map((dir) => path.join(dir, archiveName)),
+  externalCopies: desktopDirs.map((dir) => path.join(dir, archiveName)),
   sha256: hash,
   fileCount: files.length,
   files,
 };
 await writeFile(path.join(releaseDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
-const record = `# Dental Emergency & New Patient Receptionist — Release Hash Record
+const record = `# ${name} — Release Hash Record
 
-- Version: 1.0.0
-- Specialty: \`dentist\`
+- Version: ${version}
+- Vertical: \`${vertical}\`
 - Archive: \`${archiveName}\`
 - SHA256: \`${hash}\`
 - Files: ${files.length}
 - Deterministic mtime: \`${FIXED_MTIME.toISOString()}\`
-- Desktop copies: ${desktopDirs.map((dir) => `\`${path.join(dir, archiveName)}\``).join(", ")}
+- External copies: ${desktopDirs.length ? desktopDirs.map((dir) => `\`${path.join(dir, archiveName)}\``).join(", ") : "none; this release is self-contained under v1.1/"}
 
 Reproduce:
 
@@ -109,12 +120,9 @@ sha256sum release/${archiveName}
 
 The archive contains source, tests, docs, deploy templates, public demo assets,
 schema/migrations and configuration. It excludes \`node_modules\`, \`dist\`,
-\`release\`, \`.git\` and any local \`.dev.vars\` secrets.
+\`release\`, \`.wrangler\`, \`.git\` and any local \`.dev.vars\` secrets.
 `;
 await writeFile(path.join(releaseDir, "HASHES.md"), record, "utf8");
-for (const desktopDir of desktopDirs) {
-  await writeFile(path.join(desktopDir, "AI-RECEPTIONIST-DENTIST-RELEASE-HASHES.md"), record, "utf8");
-}
 
 console.log(`Release archive: release/${archiveName}`);
 console.log(`SHA256: ${hash}`);

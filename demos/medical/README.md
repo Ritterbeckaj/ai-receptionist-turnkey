@@ -14,11 +14,26 @@ Cut hold-out times and front-desk burnout by resolving hours, directions, insura
 - `GET /api/specialty` exposes hook names, capacity, KPIs, rules, scenarios and references without credentials.
 - `tools/demo-server.mjs` and `public/` render a deterministic, credential-free live demo driven by this build's scenarios.
 
+## v1.1 hardening
+
+This build includes the shared v1.1 correctness and security release:
+
+- Admin endpoints fail closed; Agent `/state` and `/configure` require the same token guard.
+- SMS opt-outs persist in D1 and suppress missed-call and callback SMS jobs.
+- Webhook deliveries are idempotent across isolates; Twilio `MessageSid` and Telnyx event IDs are deduplicated.
+- `events` records retain `tenant_id` and `to_number`; event IDs are unique per record.
+- Queue failures retry, `SIDE_EFFECTS_DLQ` is configured, and voice jobs use the expected `kind` field.
+- Emergency answers enqueue a signed escalation webhook job.
+- Signature comparisons are constant-time, outbound webhooks are HTTPS-only, and 500 bodies expose only a request ID.
+- `migrations/0002_v1_1.sql` is the additive upgrade for existing databases.
+
+The complete finding-to-fix map is in `docs/V1.1-IMPROVEMENTS.md` at the repository root.
+
 ## Hook map
 
 | Hook | Specialty behavior |
 | --- | --- |
-| `onRequest` | Handles Agent HTTP dispatch; `/state` includes specialty status alongside tenant, compliance, calendar and prompt data. |
+| `onRequest` | Handles Agent HTTP dispatch; `/state` and `/configure` are token-guarded in v1.1. `/state` includes specialty status alongside tenant, compliance, calendar and prompt data. |
 | `beforeCallStart` | Returns true; routine callers are never blocked behind a hold check. |
 | `onCallStart` | Sets `lane: faq`, `queueWaitSeconds: 0`, and announces the supported routine topics. |
 | `onTurn` | Runs specialty `decide()` first: clinical_escalation, medical_hours, directions_faq, medical_insurance or appointment_request. |
@@ -91,9 +106,10 @@ The demo is deterministic and credential-free. It never sends real SMS, email, C
 ```bash
 # From this build's root directory
 npm run verify
+npm run build:release
 ```
 
-`npm run verify` runs syntax checks, the base suite, the specialty suite, a Wrangler dry-run and a deterministic release build. Exact results are recorded in `docs/VERIFICATION-RECORD.md`.
+v1.1 observed results: `27 ES modules checked`, config checks including `migrations/0002_v1_1.sql`, `59 base checks passed`, `8 specialty checks passed`, Wrangler dry-run success with 13 entries (7 bindings plus 6 environment variables), and a 54-file deterministic release built twice with identical SHA256 values. Exact evidence is in `docs/VERIFICATION-RECORD.md`.
 
 ## References
 

@@ -50,12 +50,29 @@ export const SPECIALTY = Object.freeze({
     "https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/",
   ],
   scenario: [
+    { message: "I have numbness and lost bladder control after an injury, can I get an adjustment?", expectIntent: "chiro_red_flag", expectPriority: "urgent", note: "Red-flag boundary: urgent care, no adjustment hold" },
     { message: "I need to move my adjustment from Thursday to Monday", expectIntent: "chiro_reschedule", expectPriority: "high", note: "Routine reschedule handled without staff" },
     { message: "It has been six weeks since my last visit, should I come back?", expectIntent: "recall_candidate", expectPriority: "normal", note: "Recall candidate queued with follow-up job" },
     { message: "I have never been to a chiropractor before", expectIntent: "new_patient_intake", expectPriority: "high", note: "24/7 intake captured" },
     { message: "Do you take insurance?", expectIntent: "insurance_faq", expectPriority: "normal", note: "FAQ answered from vertical pack" },
   ],
   rules: [
+    {
+      id: "chiro_red_flag",
+      intent: "chiro_red_flag",
+      priority: "urgent",
+      test: (text) => /\b(numbness|loss of bladder control|lost bladder|bowel control|severe pain after (an |the )?injury|after an injury|can'?t walk|uncontrolled bleeding|head injury|stroke|faint\w*)\b/i.test(text),
+      reply: () => "I cannot assess an injury over the phone. Because of the signs you described, seek urgent medical care or call emergency services now. I have noted the request for the team, and I am not placing an adjustment hold.",
+      events: (ctx) => [
+        specialtyEvent("staff_handoff", { route: SPECIALTY.onCallRoute, priority: "urgent", reason: ctx.message || "" }),
+        specialtyEvent("hook", { hook: "onTurn/specialty", ruleId: "chiro_red_flag" }),
+      ],
+      jobs: (ctx) => [
+        { kind: "event", payload: handoffPayload(SPECIALTY, ctx, "chiropractic red-flag escalation", "urgent") },
+      ],
+      routing: () => ({ route: SPECIALTY.onCallRoute, priority: "urgent", fallback: "emergency-services" }),
+      metrics: { emergencyBoundary: true, adjustmentHold: false },
+    },
     {
       id: "chiro_reschedule",
       intent: "chiro_reschedule",
@@ -77,7 +94,7 @@ export const SPECIALTY = Object.freeze({
       intent: "recall_candidate",
       priority: "normal",
       test: (text) => /\b(it'?s been|last (visit|adjustment)|should i come back|have i missed|recall|reminder|six weeks|2 months|60 days|90 days)\b/i.test(text),
-      reply: () => "That sounds like a recall check. I can place you in the recall lane and hold a follow-up adjustment; a staff member only steps in if the plan needs clinical review.",
+      reply: () => "That sounds like a recall check. I can place you in the recall lane and log the follow-up for the team; I cannot assess whether your plan needs clinical review.",
       events: (ctx) => [
         specialtyEvent("recall_candidate", { reason: ctx.message || "", lane: "recall" }),
         specialtyEvent("recall_scheduled", { window: "48h", channel: ctx.channel || "chat" }),

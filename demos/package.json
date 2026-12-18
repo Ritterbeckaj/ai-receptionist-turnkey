@@ -1,6 +1,6 @@
 {
   "name": "ai-receptionist-demos",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Shared dependencies for the five credential-free AI receptionist demos.",

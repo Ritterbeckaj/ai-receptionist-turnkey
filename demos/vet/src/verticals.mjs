@@ -75,6 +75,8 @@ export const VERTICALS = Object.freeze({
     ],
     faq: [
       { q: "Do you see new pets?", a: "Yes, new patients are welcome. Please bring vaccination records or your previous clinic's contact details." },
+      { q: "When is my puppy due for vaccines?", a: "Vaccine timing depends on age, prior records and your veterinarian's plan. We can confirm the appropriate schedule at your wellness visit; we do not set a schedule over the phone." },
+      { q: "What are your hours?", a: "Mon-Fri 08:00-18:00; Sat 09:00-14:00" },
       { q: "Do you handle emergencies?", a: "We offer urgent triage during opening hours. For breathing trouble, seizures, poisoning or severe bleeding, go to an emergency hospital." },
       { q: "Can I get a prescription refill?", a: "Refill requests are routed to the clinical team. We do not prescribe over chat." },
       { q: "Do you board pets?", a: "We can provide a boarding partner referral during business hours." },

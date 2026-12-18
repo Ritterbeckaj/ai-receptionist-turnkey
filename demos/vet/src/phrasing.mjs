@@ -31,6 +31,7 @@ export async function phraseWithModel(env = {}, result = {}, verticalId = "denta
       model,
       system: buildAgentSystemPrompt(verticalId, result.tierId || context.tierId || env.DEFAULT_TIER || "starter", promptOptions),
       prompt: buildGroundedMessage(result, verticalId, promptOptions),
+      maxOutputTokens: 300,
       abortSignal: AbortSignal.timeout(8000),
     });
     const text = String(response.text || "").trim();

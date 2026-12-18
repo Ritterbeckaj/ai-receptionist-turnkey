@@ -16,7 +16,7 @@ export const ALL_PARTY_JURISDICTIONS = Object.freeze(new Set([
 export const AI_DISCLOSURE_JURISDICTIONS = Object.freeze(new Set(["CA", "UT", "NY"]));
 
 const CONSENT_RE = /\b(i\s+(do\s+)?(consent|agree|approve)|yes,?\s+i\s+(consent|agree)|you\s+(may|can)\s+record|recording\s+is\s+(ok|okay|fine)|continue\s+with\s+recording)\b/i;
-const REFUSAL_RE = /\b(no|do\s+not\s+record|don't\s+record|stop\s+recording|i\s+decline|without\s+recording)\b/i;
+const REFUSAL_RE = /\b(?:no,?\s+(?:do\s+not|don'?t)\s+record|do\s+not\s+record|don'?t\s+record|stop\s+recording|i\s+decline|without\s+recording|no\s+recording)\b/i;
 
 export function normalizeJurisdiction(value) {
   const raw = String(value || "").trim().toUpperCase();
@@ -82,6 +82,46 @@ export function evaluateRecordingConsent(text) {
   if (CONSENT_RE.test(value)) return "granted";
   if (REFUSAL_RE.test(value)) return "denied";
   return null;
+}
+
+/**
+ * Apply a caller's spoken consent decision to the voice session. Without an
+ * explicit grant in all-party jurisdictions, transcript and CRM storage are
+ * withheld while the call still receives a normal response.
+ */
+export function applyRecordingConsent(state = {}, transcript = "", compliance = {}) {
+  const decision = evaluateRecordingConsent(transcript);
+  const status = decision || state.recordingConsent || "pending";
+  const events = [];
+  if (decision && compliance.needsExplicitConsent && decision !== state.recordingConsent) {
+    events.push({
+      type: "recording_consent",
+      channel: "voice",
+      label: decision === "granted" ? "Recording consent granted" : "Recording consent denied",
+      detail: decision === "granted"
+        ? "Caller affirmatively consented to recording."
+        : "Caller declined recording; transcript storage is withheld.",
+    });
+  }
+  return {
+    status,
+    events,
+    allowRecording: !(compliance.needsExplicitConsent && status !== "granted"),
+  };
+}
+
+/**
+ * Keep only jobs that are safe to queue when recording is not permitted.
+ * Internal events and urgent escalations remain available; CRM, email, SMS
+ * and calendar side effects are withheld.
+ */
+export function consentFilteredJobs(jobs = [], allowRecording = true) {
+  const list = Array.isArray(jobs) ? jobs : [];
+  if (allowRecording) return [...list];
+  return list.filter((job) => {
+    const kind = job && (job.kind || job.type);
+    return kind === "event" || kind === "escalation";
+  });
 }
 
 export function complianceEvents(compliance, consentStatus = "pending") {
