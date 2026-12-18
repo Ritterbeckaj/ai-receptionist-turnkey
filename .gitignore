@@ -10,3 +10,6 @@ release/stage/
 .dev.vars
 *.log
 .DS_Store
+
+# Local version snapshot (large working copies)
+v1.1/

@@ -1,0 +1,24 @@
+{
+  "name": "ai-receptionist-demos",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared dependencies for the five credential-free AI receptionist demos.",
+  "scripts": {},
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.39",
+    "@cloudflare/voice-elevenlabs": "0.2.0",
+    "@cloudflare/voice-telnyx": "0.2.0",
+    "@cloudflare/voice-twilio": "0.1.1",
+    "agents": "0.34.1",
+    "ai": "7.0.184"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261128.1",
+    "typescript": "7.0.2",
+    "wrangler": "4.169.0"
+  }
+}
