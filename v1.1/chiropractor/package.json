@@ -17,7 +17,8 @@
     "db:local": "wrangler d1 migrations apply DB --local",
     "docker:demo": "docker compose up --build",
     "verify": "npm run check:syntax && npm test && npm run check:worker && npm run build:release",
-    "verify:specialty": "node tests/specialty-suite.mjs"
+    "verify:specialty": "node tests/specialty-suite.mjs",
+    "scripts:doc": "node tools/export-scripts.mjs"
   },
   "engines": {
     "node": ">=22"

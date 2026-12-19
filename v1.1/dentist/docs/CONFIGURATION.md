@@ -168,6 +168,7 @@ npm install
 npm run demo        # http://localhost:8787, credential-free
 npm test            # base + specialty suites
 npm run verify      # syntax + tests + wrangler dry-run + release
+npm run scripts:doc # regenerate docs/SCRIPTS.md from the specialty pack
 npm run build:release
 ```
 
