@@ -31,6 +31,42 @@ export const SPECIALTY = Object.freeze({
   onCallRoute: "dentist-on-call",
   voiceAddendum: "If this is a dental emergency, say 'emergency' and I will prioritize the on-call dentist.",
   chatAddendum: "For a dental emergency, type 'emergency' and I will prioritize an on-call handoff.",
+  emailAddendum: "Written replies are read by the front desk the same business day; put 'EMERGENCY' in your reply subject line for urgent pain.",
+  scripts: {
+    chat: {
+      emergency: "Type 'emergency' plus your symptoms and I will page the on-call dentist with your number.",
+      new_patient: "Tell me your name, the best phone number, and whether you have dental insurance so the first visit is ready when you arrive.",
+      booking: "Share the service (cleaning, exam, whitening, tooth pain) and a day that works; I hold the slot while we confirm.",
+      insurance: "Bring your insurance card and photo ID; benefits are verified before treatment so there are no surprises.",
+    },
+    voice: {
+      opening: "Bright Smile Dental answers emergencies first, then new patients, then routine visits.",
+      emergency: "Swelling, bleeding, fever, trauma or trouble breathing moves you straight to the on-call dentist.",
+      closing: "A one-page summary of this call goes to the office; urgent cases are paged before we hang up.",
+    },
+    email: {
+      signature: "Bright Smile Dental front desk",
+      note: "Never include clinical diagnoses in email; offer an exam and route emergencies to the on-call dentist.",
+    },
+  },
+  emailTemplates: {
+    new_lead: {
+      subject: "{{business}}: your new-patient request",
+      body: "Hi {{name}},\n\nThank you for contacting {{business}}. We received your request and will confirm your new-patient exam and x-rays shortly.\n\nTo speed things up, reply with:\n- your preferred day and time\n- your dental insurance plan (if any)\n\nIf you are in pain right now, reply with EMERGENCY in the subject and we will prioritize you.\n\n{{compliance}}",
+    },
+    booking_confirmation: {
+      subject: "{{business}}: your appointment is held",
+      body: "Hi {{name}},\n\nYour {{service}} appointment is held for {{day}} at {{time}} ({{timezone}}).\n\nReply CONFIRM to keep it, or send another day and time that works better.\n\nPlease bring a photo ID and your insurance card. For swelling, fever or trauma, call us right away; for trouble breathing, call emergency services.\n\n{{compliance}}",
+    },
+    follow_up: {
+      subject: "{{business}}: how are you feeling?",
+      body: "Hi {{name}},\n\nChecking in after your recent visit to {{business}}. If you have new pain, swelling or questions, reply to this email and the clinical team will review it.\n\nReady for your next cleaning? Reply with a day that works and we will hold it.\n\n{{compliance}}",
+    },
+    emergency_handoff: {
+      subject: "{{business}}: urgent request received",
+      body: "Hi {{name}},\n\nWe received your urgent message and paged the on-call dentist. Keep your phone nearby; the team will reach out as soon as possible.\n\nIf you have severe swelling, uncontrolled bleeding, a knocked-out tooth or trouble breathing, call emergency services now.\n\n{{business}}",
+    },
+  },
   capacity: {
     concurrentCallsPerWorker: "Durable Object per inbound number (horizontal)",
     emergencyAnswerTargetMs: 4000,
@@ -63,6 +99,10 @@ export const SPECIALTY = Object.freeze({
       priority: "urgent",
       test: (text) => /\b(emergency|tooth ?ache|tooth pain|swelling|swollen|abscess|knocked.?out|avuls\w*|uncontrolled bleeding|facial trauma|fever|can'?t breathe|difficulty breathing)\b/i.test(text),
       reply: () => "I am treating this as a dental emergency and moving you to the priority queue. I am preparing a handoff to the on-call dentist now. If you have severe swelling or trouble breathing, call emergency services immediately. Which tooth hurts, and when did it start?",
+      replyByChannel: {
+        chat: "I am treating this as a dental emergency and moving you to the priority queue. A handoff to the on-call dentist is being prepared now. If you have severe swelling or trouble breathing, call emergency services immediately. Which tooth hurts, and when did it start?",
+        email: "We received your dental emergency message and paged the on-call dentist. If you have severe swelling, uncontrolled bleeding, a knocked-out tooth or trouble breathing, call emergency services now. Please reply with the tooth involved, when the pain started, and the best phone number to reach you.",
+      },
       events: (ctx) => [
         specialtyEvent("emergency_triage", { trigger: ctx.message || "", route: SPECIALTY.onCallRoute }),
         specialtyEvent("priority_booking", { lane: "emergency", holdMinutes: 30 }),
@@ -190,6 +230,8 @@ export function status(ctx = {}) {
 export const hooks = {
   beforeCallStart, onCallStart, decide, afterTranscribe, beforeSynthesize,
   onInterrupt, onCallEnd, onStateChanged, scheduleDescriptor, status,
+  emailTemplates: SPECIALTY.emailTemplates,
+  scripts: SPECIALTY.scripts,
 };
 
 export default hooks;

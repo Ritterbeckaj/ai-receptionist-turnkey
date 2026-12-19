@@ -28,6 +28,43 @@ export const SPECIALTY = Object.freeze({
   onCallRoute: "chiropractor-on-call",
   voiceAddendum: "If you need to move a recurring adjustment or ask about a missed visit, I can handle it now.",
   chatAddendum: "I can reschedule a recurring visit, check recall timing or start new-patient intake right here.",
+  emailAddendum: "Email is monitored during office hours; for numbness, injury or loss of bladder control after an injury, seek urgent medical care now.",
+  scripts: {
+    chat: {
+      red_flag: "If you have numbness, weakness, or loss of bladder or bowel control after an injury, seek urgent medical care; I will not hold an adjustment.",
+      reschedule: "Send the visit you want to move and the new day you prefer; I hold the new time for you.",
+      recall: "Tell me roughly when your last adjustment was and I will place you in the recall lane for a follow-up.",
+      new_patient: "I can start intake 24/7: your name, best phone number, and what you would like help with.",
+      insurance: "We verify chiropractic benefits before your first visit and explain coverage in writing.",
+    },
+    voice: {
+      opening: "Willow Chiropractic moves recurring reschedules first, then recall checks, then new-patient intake.",
+      red_flag: "Numbness, weakness or bladder changes after an injury go to urgent care, not an adjustment hold.",
+      closing: "The office gets a summary of this call; recall follow-ups are queued for the next business day.",
+    },
+    email: {
+      signature: "Willow Chiropractic front desk",
+      note: "Never suggest an adjustment in writing for red-flag symptoms; direct to urgent care and log the handoff.",
+    },
+  },
+  emailTemplates: {
+    new_lead: {
+      subject: "{{business}}: your intake request",
+      body: "Hi {{name}},\n\nThank you for reaching out to {{business}}. We received your request and will confirm your new-patient consultation shortly.\n\nReply with your preferred day, best phone number and insurance plan (if any) so we can verify benefits before your visit.\n\nIf you have numbness, weakness, or loss of bladder control after an injury, please seek urgent medical care right away.\n\n{{compliance}}",
+    },
+    booking_confirmation: {
+      subject: "{{business}}: your visit is held",
+      body: "Hi {{name}},\n\nYour {{service}} is held for {{day}} at {{time}} ({{timezone}}).\n\nReply CONFIRM to keep it, or send the day that fits your recurring plan better and we will update the series.\n\n{{compliance}}",
+    },
+    follow_up: {
+      subject: "{{business}}: time for a check-in?",
+      body: "Hi {{name}},\n\nIt has been a few weeks since your last visit to {{business}}. If you want to keep your adjustment plan on track, reply with a day that works and we will hold it.\n\nIf something new hurts after an injury, tell us in your reply; some symptoms need urgent medical care instead of an adjustment.\n\n{{compliance}}",
+    },
+    emergency_handoff: {
+      subject: "{{business}}: urgent request received",
+      body: "Hi {{name}},\n\nWe received your message and flagged it for the clinical team. We cannot assess injuries by email, and we do not place adjustment holds for red-flag symptoms.\n\nIf you have severe pain after an injury, numbness, weakness, or loss of bladder or bowel control, seek urgent medical care or call emergency services now.\n\n{{business}}",
+    },
+  },
   capacity: {
     concurrentCallsPerWorker: "Durable Object per inbound number (horizontal)",
     rescheduleTargetMs: 3000,
@@ -63,6 +100,10 @@ export const SPECIALTY = Object.freeze({
       priority: "urgent",
       test: (text) => /\b(numbness|loss of bladder control|lost bladder|bowel control|severe pain after (an |the )?injury|after an injury|can'?t walk|uncontrolled bleeding|head injury|stroke|faint\w*)\b/i.test(text),
       reply: () => "I cannot assess an injury over the phone. Because of the signs you described, seek urgent medical care or call emergency services now. I have noted the request for the team, and I am not placing an adjustment hold.",
+      replyByChannel: {
+        chat: "I cannot assess an injury here. Because of the signs you described, seek urgent medical care or call emergency services now. I noted the request for the team and I am not holding an adjustment.",
+        email: "We received your message and flagged it for the clinical team. We cannot assess injuries by email, and we do not place adjustment holds for numbness, weakness or bladder changes after an injury. Please seek urgent medical care or call emergency services now.",
+      },
       events: (ctx) => [
         specialtyEvent("staff_handoff", { route: SPECIALTY.onCallRoute, priority: "urgent", reason: ctx.message || "" }),
         specialtyEvent("hook", { hook: "onTurn/specialty", ruleId: "chiro_red_flag" }),
@@ -212,6 +253,8 @@ export function status(ctx = {}) { return statusFor(SPECIALTY, ctx); }
 export const hooks = {
   beforeCallStart, onCallStart, decide, afterTranscribe, beforeSynthesize,
   onInterrupt, onCallEnd, onStateChanged, scheduleDescriptor, status,
+  emailTemplates: SPECIALTY.emailTemplates,
+  scripts: SPECIALTY.scripts,
 };
 
 export default hooks;

@@ -127,3 +127,19 @@ CREATE INDEX IF NOT EXISTS idx_tenant_phone_active ON tenant_phone_numbers(to_nu
 -- VALUES ('t_bright', 'bright-smile', 'Bright Smile Dental', 'dental', 'pro', 'CA', 'Bright Smile Dental', 'Mon-Fri 08:00-17:00', 'America/Los_Angeles', 'google', 'BRIGHT_CALENDAR_KEY', 'all_party');
 -- INSERT INTO tenant_phone_numbers (to_number, tenant_id, label)
 -- VALUES ('+14155550100', 't_bright', 'Main line');
+
+CREATE TABLE IF NOT EXISTS email_opt_outs (
+  email       TEXT PRIMARY KEY,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  source      TEXT NOT NULL DEFAULT 'email'
+);
+
+CREATE TABLE IF NOT EXISTS tenant_email_addresses (
+  email       TEXT PRIMARY KEY,
+  tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+  label       TEXT,
+  active      INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_tenant_email_active ON tenant_email_addresses(email, active);

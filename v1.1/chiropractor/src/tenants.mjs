@@ -7,6 +7,8 @@
  * binding reference, and the Worker resolves that reference from env at runtime.
  */
 
+import { normalizeEmailAddress } from "./email.mjs";
+
 function safeJson(value, fallback = null) {
   if (value == null) return fallback;
   if (typeof value === "object") return value;
@@ -121,9 +123,36 @@ export function createTenantResolver(env = {}) {
     }
   }
 
+  /** Inbound email selects the tenant by destination address, like To number for SMS. */
+  async function resolveByEmail(email) {
+    const normalized = normalizeEmailAddress(email);
+    if (!normalized) return defaultTenant(env);
+    if (cache.has(`email:${normalized}`)) return cache.get(`email:${normalized}`);
+    if (!env.DB) {
+      const fallback = { ...defaultTenant(env), source: "env-without-d1" };
+      cache.set(`email:${normalized}`, fallback);
+      return fallback;
+    }
+    try {
+      const { results } = await env.DB.prepare(`
+        SELECT t.*, e.email
+        FROM tenant_email_addresses e
+        JOIN tenants t ON t.id = e.tenant_id
+        WHERE e.email = ? AND e.active = 1 AND t.active = 1
+        LIMIT 1
+      `).bind(normalized).all();
+      const tenant = results?.length ? tenantFromRow(results[0]) : { ...defaultTenant(env), source: "d1-miss" };
+      cache.set(`email:${normalized}`, tenant);
+      return tenant;
+    } catch (error) {
+      console.error(JSON.stringify({ event: "tenant_email_lookup_failed", reason: String(error?.message || error) }));
+      return { ...defaultTenant(env), source: "d1-error" };
+    }
+  }
+
   function clearCache() { cache.clear(); }
 
-  return { resolveByToNumber, resolveById, clearCache, normalizePhoneNumber };
+  return { resolveByToNumber, resolveById, resolveByEmail, clearCache, normalizePhoneNumber };
 }
 
 /** Never return secret values; expose only whether the bound secret exists. */

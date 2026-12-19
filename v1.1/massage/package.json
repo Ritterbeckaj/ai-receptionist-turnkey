@@ -1,6 +1,6 @@
 {
   "name": "ai-receptionist-massage",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Capture impulsive 8 PM+ and Sunday-morning bookings while no one is at the desk.",

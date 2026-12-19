@@ -60,6 +60,20 @@ CALENDAR_WEBHOOK_URL=
 CALENDAR_API_KEY=
 WEBHOOK_TOKEN=
 
+# Email channel. Inbound arrives through the Cloudflare Email Routing
+# entrypoint or the /webhooks/email/inbound JSON webhook (x-webhook-token).
+# Outbound provider is auto-detected in this order:
+# cloudflare (send_email binding EMAIL) > resend > sendgrid > mailgun > webhook > dry-run.
+EMAIL=
+EMAIL_PROVIDER=
+EMAIL_FROM=
+EMAIL_REPLY_TO=
+EMAIL_WEBHOOK_TOKEN=
+RESEND_API_KEY=
+SENDGRID_API_KEY=
+MAILGUN_API_KEY=
+MAILGUN_DOMAIN=
+
 # Optional escalation routing
 ESCALATION_WEBHOOK_URL=
 ESCALATION_WEBHOOK_TOKEN=

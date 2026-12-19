@@ -85,7 +85,7 @@ async function handle(req, res) {
     return json(res, {
       ok: true,
       mode: "credential-free-demo",
-      version: "1.1.0",
+      version: "1.2.0",
       routes: ["chat", "missed-call", "call-summary", "routing", "demo/seed", "events", "voice/connect"],
       verticals: verticalList().map((item) => item.id),
       tiers: TIERS.map((tier) => tier.id),

@@ -78,13 +78,18 @@ export function runRules(rules, message, ctx = {}) {
     const booking = typeof rule.booking === "function" ? rule.booking(ctx, positive) : (rule.booking || null);
     const routing = typeof rule.routing === "function" ? rule.routing(ctx, positive) : (rule.routing || null);
     const lead = typeof rule.lead === "function" ? rule.lead(ctx, positive) : (rule.lead || null);
-    const rawReply = typeof rule.reply === "function" ? rule.reply(ctx, positive) : String(rule.reply || "");
+    const rawReply = typeof rule.replyByChannel === "object" && rule.replyByChannel
+      ? (rule.replyByChannel[ctx.channel] || rule.replyByChannel.default || "")
+      : "";
+    const computedReply = rawReply
+      ? (typeof rawReply === "function" ? rawReply(ctx, positive) : String(rawReply))
+      : typeof rule.reply === "function" ? rule.reply(ctx, positive) : String(rule.reply || "");
     const value = {
       handled: true,
       intent: rule.intent,
       priority: rule.priority || "normal",
-      replyText: ctx.channel === "voice" ? withVoiceOptOut(rawReply) : rawReply,
-      safetyText: safetySentences(rawReply),
+      replyText: ctx.channel === "voice" ? withVoiceOptOut(computedReply) : computedReply,
+      safetyText: safetySentences(computedReply),
       events: events.map((event) => (event.type ? event : specialtyEvent(event))),
       jobs,
       booking,
@@ -119,7 +124,11 @@ export function applyTierGate(result, ctx = {}) {
 /** Base greeting is already compliance-composed by the caller; append niche only. */
 export function greetingFor(specialty, greeting = "", compliance = {}, channel = "voice") {
   const base = String(greeting || "");
-  const addendum = channel === "voice" ? (specialty.voiceAddendum || "") : (specialty.chatAddendum || "");
+  const addendum = channel === "voice"
+    ? (specialty.voiceAddendum || "")
+    : channel === "email"
+      ? (specialty.emailAddendum || specialty.chatAddendum || "")
+      : (specialty.chatAddendum || "");
   return [base, addendum].filter(Boolean).join(" ");
 }
 
@@ -164,6 +173,10 @@ export function statusFor(specialty, ctx = {}) {
     capacity: specialty.capacity,
     kpis: specialty.kpis,
     rules: (specialty.rules || []).map((rule) => ({ id: rule.id, intent: rule.intent, priority: rule.priority || "normal" })),
+    scripts: {
+      channels: Object.keys(specialty.scripts || {}),
+      emailTemplates: Object.keys(specialty.emailTemplates || {}),
+    },
     scenarios: specialty.scenario || [],
     references: specialty.references,
     hooks: [

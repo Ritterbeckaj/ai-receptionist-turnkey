@@ -39,6 +39,10 @@ import {
 import { timeWindow, withVoiceOptOut } from "../src/specialty-core.mjs";
 import { applyTierGate, runRules } from "../src/specialty-core.mjs";
 import { decide as specialtyDecide, SPECIALTY } from "../src/specialty.mjs";
+import {
+  buildMimeMessage, deliverEmail, emailProvider, emailProviderStatus,
+  isEmailOptOut, normalizeEmailAddress, parseInboundEmail, renderEmail, stripQuotedReply,
+} from "../src/email.mjs";
 
 let passed = 0;
 const failures = [];
@@ -162,7 +166,7 @@ const TENANT_ROW = {
   active: 1,
 };
 
-console.log("AI Receptionist verification suite v1.1.0\n");
+console.log("AI Receptionist verification suite v1.2.0\n");
 
 console.log("[tiers]");
 check("pricing tiers match requested service prices", () => {
@@ -469,7 +473,7 @@ acheck("worker core health, tiers, integrations and route map", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.version, VERSION);
-  assert.equal(VERSION, "1.1.0");
+  assert.equal(VERSION, "1.2.0");
   assert.equal(body.multiTenant, true);
   assert.deepEqual(body.tiers, ["starter", "pro", "custom"]);
   assert.equal(body.verticals.length, 5);
@@ -723,7 +727,7 @@ acheck("agent guard, queue shape and release builder are v1.1 hardened", async (
   assert.match(buildSource, /wrangler\.jsonc/);
 });
 acheck("dev vars example declares every non-binding env var read by src", async () => {
-  const sourceFiles = ["worker-core.mjs", "agent.mjs", "service.mjs", "integrations.mjs", "tenants.mjs", "phrasing.mjs", "prompt.mjs"];
+  const sourceFiles = ["worker-core.mjs", "agent.mjs", "service.mjs", "integrations.mjs", "tenants.mjs", "phrasing.mjs", "prompt.mjs", "email.mjs"];
   const bindings = new Set(["DB", "AI", "ASSETS", "SIDE_EFFECTS", "RECEPTIONIST", "PHONE_RECEPTIONIST"]);
   const used = new Set();
   for (const file of sourceFiles) {
@@ -1015,6 +1019,168 @@ acheck("optional model phrasing has explicit token and time budgets", async () =
   assert.match(source, /AbortSignal\.timeout\(8000\)/);
   assert.match(source, /maxOutputTokens: 300/);
   assert.match(source, /return result\.text/);
+});
+
+console.log("[email channel]");
+
+const SAMPLE_EMAIL = [
+  "From: \"Jordan Lee\" <Jordan@Example.COM>",
+  "To: frontdesk@brightsmile.example",
+  "Subject: =?UTF-8?B?Q2FuIEkgYm9vayBhbiBhcHBvaW50bWVudD8=?=",
+  "Message-ID: <abc123@example.com>",
+  "Content-Type: multipart/alternative; boundary=\"b1\"",
+  "",
+  "--b1",
+  "Content-Type: text/plain; charset=utf-8",
+  "Content-Transfer-Encoding: quoted-printable",
+  "",
+  "Hi, I need a cleaning next week=2E My number is 512-555-0100.",
+  "--b1",
+  "Content-Type: text/html; charset=utf-8",
+  "",
+  "<p>Hi, I need a <b>cleaning</b> next week.</p>",
+  "--b1--",
+].join("\r\n");
+
+check("email addresses normalize and invalid values are rejected", () => {
+  assert.equal(normalizeEmailAddress("  Jordan <Jordan@Example.COM> "), "jordan@example.com");
+  assert.equal(normalizeEmailAddress("mailto:desk@clinic.example"), "desk@clinic.example");
+  assert.equal(normalizeEmailAddress("not-an-address"), "");
+  assert.equal(normalizeEmailAddress(""), "");
+});
+
+check("email opt-out keywords are recognized without matching normal requests", () => {
+  assert.equal(isEmailOptOut("unsubscribe"), true);
+  assert.equal(isEmailOptOut("Please remove me from this list"), true);
+  assert.equal(isEmailOptOut("STOP"), true);
+  assert.equal(isEmailOptOut("I would like to book a massage on Saturday"), false);
+  assert.equal(isEmailOptOut("Can I stop by tomorrow?"), false);
+});
+
+check("inbound MIME parser prefers plain text and decodes headers", () => {
+  const parsed = parseInboundEmail(SAMPLE_EMAIL);
+  assert.equal(parsed.from, "jordan@example.com");
+  assert.equal(parsed.to, "frontdesk@brightsmile.example");
+  assert.equal(parsed.subject, "Can I book an appointment?");
+  assert.equal(parsed.messageId, "<abc123@example.com>");
+  assert.match(parsed.text, /cleaning next week\./);
+  assert.equal(parsed.autoSubmitted, false);
+});
+
+check("inbound MIME parser falls back to HTML and flags auto-submitted mail", () => {
+  const raw = [
+    "From: out-of-office@example.com",
+    "Subject: away",
+    "Auto-Submitted: auto-replied",
+    "Content-Type: text/html; charset=utf-8",
+    "",
+    "<p>I am away. <b>Back Monday</b></p>",
+  ].join("\r\n");
+  const parsed = parseInboundEmail(raw);
+  assert.equal(parsed.autoSubmitted, true);
+  assert.equal(parsed.text, "I am away. Back Monday");
+});
+
+check("quoted reply history is stripped", () => {
+  const text = "Can you fit me in Friday?\n\nOn Tue, Dec 16, 2026 at 9:12 AM Front Desk <desk@example.com> wrote:\n> old thread\n> more";
+  assert.equal(stripQuotedReply(text), "Can you fit me in Friday?");
+  assert.equal(stripQuotedReply(">only quoted"), "");
+});
+
+check("MIME builder round-trips through the parser", () => {
+  const mime = buildMimeMessage({
+    from: "desk@clinic.example", to: "patient@example.com",
+    subject: "Your appointment", text: "Held for 10:30.", html: "<p>Held for 10:30.</p>",
+  });
+  const parsed = parseInboundEmail(mime);
+  assert.equal(parsed.from, "desk@clinic.example");
+  assert.equal(parsed.to, "patient@example.com");
+  assert.equal(parsed.subject, "Your appointment");
+  assert.equal(parsed.text, "Held for 10:30.");
+});
+
+check("email templates render per-specialty copy", () => {
+  const vertical = resolveVertical(SPECIALTY.verticalId);
+  const rendered = renderEmail({ template: "new_lead", data: { name: "Jordan" }, vertical, specialty: SPECIALTY });
+  assert.match(rendered.subject, new RegExp(vertical.businessName));
+  assert.match(rendered.text, /Jordan/);
+  assert.match(rendered.html, /^<p>/);
+  assert.ok(SPECIALTY.emailTemplates[rendered.template], "specialty must own its email copy");
+  const reply = renderEmail({ template: "inbound_reply", data: { subject: "Question", replyText: "We can help." }, vertical, specialty: SPECIALTY });
+  assert.equal(reply.subject, "Re: Question");
+  assert.match(reply.text, /We can help\./);
+});
+
+acheck("email provider selection is deterministic", async () => {
+  assert.equal(emailProvider({}), "dry-run");
+  assert.equal(emailProvider({ EMAIL: {} }), "cloudflare");
+  assert.equal(emailProvider({ RESEND_API_KEY: "k" }), "resend");
+  assert.equal(emailProvider({ SENDGRID_API_KEY: "k" }), "sendgrid");
+  assert.equal(emailProvider({ MAILGUN_API_KEY: "k" }), "dry-run");
+  assert.equal(emailProvider({ MAILGUN_API_KEY: "k", MAILGUN_DOMAIN: "mg.example" }), "mailgun");
+  assert.equal(emailProvider({ EMAIL_PROVIDER: "webhook", EMAIL_WEBHOOK_URL: "https://example.com/hook" }), "webhook");
+  const delivery = await deliverEmail({}, { to: "patient@example.com", subject: "s", text: "t" });
+  assert.deepEqual([delivery.ok, delivery.mode, delivery.provider], [true, "dry-run", "dry-run"]);
+  assert.equal(emailProviderStatus({}).mode, "dry-run");
+});
+
+acheck("email opt-out persists and suppresses queued email", async () => {
+  const env = { DEFAULT_VERTICAL: SPECIALTY.verticalId, DEFAULT_TIER: "pro" };
+  const store = createStore(env);
+  assert.equal(await store.isEmailOptedOut("patient@example.com"), false);
+  const saved = await store.addEmailOptOut("Patient@Example.com", "test");
+  assert.deepEqual([saved.ok, saved.email], [true, "patient@example.com"]);
+  assert.equal(await store.isEmailOptedOut("patient@example.com"), true);
+  const service = createService(env, { store });
+  const result = await service.dispatch({ kind: "email", to: "patient@example.com", payload: { template: "new_lead", fields: { email: "patient@example.com" } } });
+  assert.equal(result.suppressed, true);
+  assert.equal(result.mode, "opt_out_suppressed");
+});
+
+acheck("service inbound email replies through the provider adapter", async () => {
+  const env = { DEFAULT_VERTICAL: SPECIALTY.verticalId, DEFAULT_TIER: "pro" };
+  const service = createService(env);
+  const inbound = await service.emailInbound({
+    from: "Jordan@Example.com", to: "frontdesk@example.com",
+    subject: "Cleaning next week", text: "Hi, can I book a cleaning next week?",
+    deliver: false,
+  });
+  assert.equal(inbound.replied, true);
+  assert.equal(inbound.reply.subject, "Re: Cleaning next week");
+  assert.equal(inbound.delivery.mode, "suppressed");
+  assert.ok(inbound.result.intent);
+  assert.equal(inbound.context.channel, "email");
+});
+
+acheck("inbound unsubscribe is honored before any agent reply", async () => {
+  const env = { DEFAULT_VERTICAL: SPECIALTY.verticalId, DEFAULT_TIER: "pro" };
+  const service = createService(env);
+  const inbound = await service.emailInbound({ from: "leaver@example.com", to: "frontdesk@example.com", subject: "unsubscribe", text: "Please unsubscribe me", deliver: false });
+  assert.equal(inbound.optOut.ok, true);
+  assert.equal(await service.store.isEmailOptedOut("leaver@example.com"), true);
+  const again = await service.emailInbound({ from: "leaver@example.com", to: "frontdesk@example.com", subject: "hello", text: "Book me", deliver: false });
+  assert.deepEqual([again.replied, again.reason], [false, "opted_out"]);
+});
+
+acheck("worker core email entrypoint parses raw mail and dedupes", async () => {
+  const env = { DEFAULT_VERTICAL: SPECIALTY.verticalId, DEFAULT_TIER: "pro" };
+  const raw = buildMimeMessage({ from: "patient@example.com", to: "frontdesk@example.com", subject: "Booking", text: "Can I book a cleaning?" });
+  const first = await core.email({ from: "patient@example.com", to: "frontdesk@example.com", raw }, env, {});
+  assert.deepEqual([first.ok, first.replied, first.delivery], [true, true, "dry-run"]);
+  const second = await core.email({ from: "patient@example.com", to: "frontdesk@example.com", raw }, env, {});
+  assert.equal(second.skipped, "duplicate");
+});
+
+acheck("inbound email webhook requires the shared token", async () => {
+  const env = { DEFAULT_VERTICAL: SPECIALTY.verticalId, DEFAULT_TIER: "pro", WEBHOOK_TOKEN: "hook-secret" };
+  const payload = JSON.stringify({ from: "patient@example.com", to: "frontdesk@example.com", subject: "Question", text: "Do you take insurance?" });
+  const post = (headers, body) => core.fetch(new Request("https://example.com/webhooks/email/inbound", { method: "POST", headers, body }), env);
+  assert.equal((await post({ "x-webhook-token": "wrong" }, payload)).status, 401);
+  const ok = await (await post({ "x-webhook-token": "hook-secret" }, payload)).json();
+  assert.deepEqual([ok.ok, ok.replied, ok.delivery.mode], [true, true, "dry-run"]);
+  const duplicate = await (await post({ "x-webhook-token": "hook-secret" }, payload)).json();
+  assert.equal(duplicate.duplicate, true);
+  assert.equal((await post({ "x-webhook-token": "hook-secret" }, JSON.stringify({ to: "frontdesk@example.com" }))).status, 400);
 });
 
 await asyncChain;

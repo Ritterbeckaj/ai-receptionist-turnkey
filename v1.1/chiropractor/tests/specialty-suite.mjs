@@ -10,6 +10,8 @@ import hooks, { SPECIALTY } from "../src/specialty.mjs";
 import { createService } from "../src/service.mjs";
 import { complianceForTenant } from "../src/compliance.mjs";
 import core, { routeMap } from "../src/worker-core.mjs";
+import { renderEmail } from "../src/email.mjs";
+import { resolveVertical } from "../src/verticals.mjs";
 
 const DEMO_NOW = process.env.DEMO_NOW || "2026-11-27T20:30:00";
 const META = hooks.status({ now: new Date(DEMO_NOW) });
@@ -158,6 +160,30 @@ acheck("live credential-free demo serves specialty scenario + hook trace", async
     assert.equal(seeded.seeded, SPECIALTY.scenario.length);
   } finally {
     child.kill("SIGTERM");
+  }
+});
+
+check("specialty script pack covers chat, voice and email channels", () => {
+  assert.deepEqual(Object.keys(SPECIALTY.scripts).sort(), ["chat", "email", "voice"]);
+  for (const channel of ["chat", "voice", "email"]) {
+    assert.ok(Object.keys(SPECIALTY.scripts[channel]).length >= 2, `missing ${channel} scripts`);
+  }
+  assert.ok(META.scripts.channels.includes("email"));
+});
+
+check("channel-specific rule copy is used for email", () => {
+  const urgent = SPECIALTY.scenario[0];
+  const email = hooks.decide(urgent.message, ctxFor(urgent.message, { channel: "email" }));
+  const chat = hooks.decide(urgent.message, ctxFor(urgent.message, { channel: "chat" }));
+  assert.ok(email && chat);
+  assert.notEqual(email.replyText, chat.replyText);
+});
+
+check("specialty email templates are field-specific", () => {
+  const vertical = resolveVertical(SPECIALTY.verticalId);
+  for (const key of ["new_lead", "booking_confirmation", "follow_up", "emergency_handoff"]) {
+    const rendered = renderEmail({ template: key, data: { name: "Sam" }, vertical, specialty: SPECIALTY });
+    assert.match(rendered.subject, new RegExp(vertical.businessName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `subject for ${key} names the business`);
   }
 });
 

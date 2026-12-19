@@ -26,8 +26,9 @@ import {
   verifyTelnyxSignature,
   verifyTwilioSignature,
 } from "./integrations.mjs";
+import { normalizeEmailAddress, parseInboundEmail } from "./email.mjs";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
 function corsHeaders(request, env) {
   const allowed = env.ALLOWED_ORIGIN || "*";
@@ -114,6 +115,7 @@ export function routeMap() {
     "POST /api/routing", "POST /api/demo/seed", "POST /api/admin/clear",
     "POST /api/telnyx/token", "POST /webhooks/twilio/sms",
     "POST /webhooks/telnyx/sms", "POST /webhooks/generic",
+    "POST /webhooks/email/inbound", "EMAIL /email (Cloudflare Email Routing)",
     "GET  /twilio/voice?To=<E.164>", "POST|GET /agents/RECEPTIONIST/*", "GET /agents/PHONE_RECEPTIONIST/<To>",
   ];
 }
@@ -377,6 +379,38 @@ export default {
         return withCors(json({ ok: true, event: saved }), request, env);
       }
 
+      if (path === "/webhooks/email/inbound" && request.method === "POST") {
+        if (!verifySharedToken(request, env.WEBHOOK_TOKEN)) return withCors(json({ error: "unauthorized" }, 401), request, env);
+        const body = await readJson(request);
+        if (body.__invalidJson) return withCors(json({ error: "invalid_json" }, 400), request, env);
+        const from = normalizeEmailAddress(body.from);
+        const to = normalizeEmailAddress(body.to);
+        if (!from) return withCors(json({ error: "missing_from" }, 400), request, env);
+        const dedupeId = String(body.messageId || `${from}:${body.subject || ""}:${String(body.text || "").slice(0, 120)}`);
+        if (!await service.store.recordWebhook("email", dedupeId)) {
+          return withCors(json({ ok: true, duplicate: true }), request, env);
+        }
+        const result = await service.emailInbound({
+          from, to,
+          subject: body.subject, text: body.text, html: body.html, messageId: body.messageId,
+          tenantId: body.tenantId, toNumber: body.toNumber, tierId: body.tierId,
+          deliver: body.deliver !== false,
+          sideEffectsAllowed: sideEffectsAuthorized(request, env),
+        });
+        log(env, "inbound_email_webhook", {
+          from, to, replied: result.replied, reason: result.reason || null, mode: result.delivery?.mode || null,
+        });
+        return withCors(json({
+          ok: true,
+          replied: result.replied,
+          reason: result.reason || null,
+          intent: result.result?.intent || null,
+          delivery: result.delivery
+            ? { ok: result.delivery.ok, mode: result.delivery.mode, provider: result.delivery.provider || null }
+            : null,
+        }), request, env);
+      }
+
       if (path === "/twilio/voice") {
         // WebSocket upgrades must not have CORS response headers injected.
         if (!hooks.twilioVoice) return new Response("Twilio voice adapter unavailable", { status: 501 });
@@ -449,5 +483,52 @@ export default {
         else message.retry();
       }
     }
+  },
+
+  /**
+   * Cloudflare Email Routing entrypoint. The deploy config wires
+   * `email(message, env, ctx)`. Raw MIME in, one threaded reply out.
+   */
+  async email(message, env, ctx, hooks = {}) {
+    const service = createService(env, {
+      tenantResolver: hooks.tenantResolver || createTenantResolver(env),
+      specialtyHooks: hooks.specialty,
+    });
+    const raw = await new Response(message.raw).text();
+    const parsed = parseInboundEmail(raw);
+    const from = parsed.from || normalizeEmailAddress(message.from);
+    const to = parsed.to || normalizeEmailAddress(message.to);
+
+    if (!from) {
+      log(env, "inbound_email_skipped", { reason: "missing_sender" });
+      return { ok: true, skipped: "missing_sender" };
+    }
+    if (parsed.autoSubmitted) {
+      log(env, "inbound_email_skipped", { reason: "auto_submitted", from });
+      return { ok: true, skipped: "auto_submitted" };
+    }
+    const dedupeId = parsed.messageId || `${from}:${parsed.subject}:${parsed.text.slice(0, 120)}`;
+    if (!await service.store.recordWebhook("email", dedupeId)) {
+      log(env, "inbound_email_duplicate", { from });
+      return { ok: true, skipped: "duplicate" };
+    }
+    const result = await service.emailInbound({
+      from, to,
+      subject: parsed.subject, text: parsed.text, html: parsed.html, messageId: parsed.messageId,
+      sideEffectsAllowed: true,
+    });
+    log(env, "inbound_email", {
+      from, to,
+      intent: result.result?.intent || null,
+      replied: result.replied,
+      reason: result.reason || null,
+      mode: result.delivery?.mode || null,
+    });
+    return {
+      ok: true,
+      replied: result.replied,
+      reason: result.reason || null,
+      delivery: result.delivery?.mode || null,
+    };
   },
 };

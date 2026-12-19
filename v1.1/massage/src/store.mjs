@@ -5,6 +5,7 @@
  */
 
 import { normalizePhoneNumber } from "./tenants.mjs";
+import { normalizeEmailAddress } from "./email.mjs";
 
 const webhookDedupe = new WeakMap();
 
@@ -36,6 +37,7 @@ export function normalizeEventRecord(event = {}) {
 export function createStore(env = {}) {
   const memory = [];
   const optOuts = new Set();
+  const emailOptOuts = new Set();
   if (!webhookDedupe.has(env)) webhookDedupe.set(env, new Set());
   const webhookIds = webhookDedupe.get(env);
 
@@ -160,5 +162,43 @@ export function createStore(env = {}) {
     return true;
   }
 
-  return { add, list, clear, addOptOut, isOptedOut, recordWebhook };
+  /** Email opt-outs mirror the SMS contract: D1 is authoritative, memory is a cache. */
+  async function addEmailOptOut(email, source = "email") {
+    const normalized = normalizeEmailAddress(email);
+    if (!normalized) return { ok: false, reason: "missing_email" };
+    if (env.DB) {
+      try {
+        const written = await env.DB.prepare("INSERT OR IGNORE INTO email_opt_outs (email, source) VALUES (?, ?)")
+          .bind(normalized, String(source || "email")).run();
+        if (written && written.success === false) return { ok: false, reason: "d1_write_rejected" };
+      } catch (error) {
+        console.error("D1 email opt-out write failed; refusing memory-only opt-out", error);
+        return { ok: false, reason: "d1_write_failed" };
+      }
+    }
+    emailOptOuts.add(normalized);
+    return { ok: true, email: normalized, mode: env.DB ? "d1" : "memory" };
+  }
+
+  async function isEmailOptedOut(email) {
+    const normalized = normalizeEmailAddress(email);
+    if (!normalized) return false;
+    if (emailOptOuts.has(normalized)) return true;
+    if (env.DB) {
+      try {
+        const { results } = await env.DB.prepare("SELECT email FROM email_opt_outs WHERE email = ? LIMIT 1")
+          .bind(normalized).all();
+        if (results?.length) {
+          emailOptOuts.add(normalized);
+          return true;
+        }
+      } catch (error) {
+        console.error("D1 email opt-out read failed; suppressing email fail-closed", error);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  return { add, list, clear, addOptOut, isOptedOut, addEmailOptOut, isEmailOptedOut, recordWebhook };
 }

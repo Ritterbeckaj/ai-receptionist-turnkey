@@ -33,6 +33,43 @@ export const SPECIALTY = Object.freeze({
   onCallRoute: "massage-scheduling",
   voiceAddendum: "If you are calling tonight or this weekend, I can hold a session right now.",
   chatAddendum: "Booking tonight or this weekend? I can hold a slot before you hang up.",
+  emailAddendum: "Email bookings are held for 24 hours; for medical concerns the licensed therapist handles intake before any session.",
+  scripts: {
+    chat: {
+      red_flag: "Pregnancy concerns, injuries and medical conditions go to the licensed therapist; severe pain or trouble breathing means emergency care now.",
+      impulse: "Tell me duration (30, 60 or 90 minutes) and a time tonight or this weekend, and I hold it immediately.",
+      after_hours: "After-hours requests are held the moment you ask; no staffed desk is needed.",
+      gift_card: "I can log gift-card interest for the front desk; card details are never sent by text or email from here.",
+      pricing: "Session prices are listed per duration; the desk confirms any add-ons before you pay.",
+    },
+    voice: {
+      opening: "Serenity Massage Boutique books after hours and weekends without a staffed desk.",
+      red_flag: "Pregnancy-related concerns, injuries and medical conditions go to a licensed therapist, never to a booking hold.",
+      closing: "Your hold and intake notes go to the studio; the therapist reviews medical notes before the session.",
+    },
+    email: {
+      signature: "Serenity Massage Boutique front desk",
+      note: "Keep email replies discreet: no medical assessment, no card details, offer a hold and therapist intake.",
+    },
+  },
+  emailTemplates: {
+    new_lead: {
+      subject: "{{business}}: your session request",
+      body: "Hi {{name}},\n\nThank you for contacting {{business}}. We received your request and will confirm your session shortly.\n\nReply with:\n- duration (30, 60 or 90 minutes) and service\n- the day and time you prefer\n- any medical note the therapist should see before intake\n\nIf you are pregnant or have an injury or medical condition, the licensed therapist will review your note before the session is confirmed.\n\n{{compliance}}",
+    },
+    booking_confirmation: {
+      subject: "{{business}}: your session is held",
+      body: "Hi {{name}},\n\nYour {{service}} is held for {{day}} at {{time}} ({{timezone}}).\n\nPlease arrive ten minutes early for intake. Reply CONFIRM to keep it, or ask for another time; cancellations inside 24 hours may incur a fee.\n\n{{compliance}}",
+    },
+    follow_up: {
+      subject: "{{business}}: book your next session?",
+      body: "Hi {{name}},\n\nThanks for visiting {{business}}. Ready for the next one? Reply with a day and we will hold it.\n\nEvening and weekend holds are answered automatically.\n\n{{compliance}}",
+    },
+    emergency_handoff: {
+      subject: "{{business}}: medical intake needed",
+      body: "Hi {{name}},\n\nWe received your message and routed it to the licensed therapist for intake. No session is held until that review happens.\n\nIf you have severe pain, trouble breathing or heavy bleeding, call emergency services now.\n\n{{business}}",
+    },
+  },
   capacity: {
     concurrentCallsPerWorker: "Durable Object per inbound number (horizontal)",
     impulseWindowAfterHour: 20,
@@ -70,6 +107,10 @@ export const SPECIALTY = Object.freeze({
       priority: "urgent",
       test: (text) => /\b(pregnan\w*|injur\w*|medical condition|severe (abdominal|back|chest|pelvic) pain|can'?t breathe|faint\w*|uncontrolled bleeding|blood clot|recent surgery)\b/i.test(text),
       reply: () => "I cannot assess medical symptoms or pregnancy-related concerns over the phone. If you have severe pain, trouble breathing or heavy bleeding, call emergency services now. I have noted your request for licensed-therapist intake and I am not placing a session hold.",
+      replyByChannel: {
+        chat: "I cannot assess medical symptoms here. If you have severe pain, trouble breathing or heavy bleeding, call emergency services now. I routed your note to the licensed therapist and I am not holding a session.",
+        email: "We received your message and routed it to the licensed therapist for intake before any session. We cannot assess medical or pregnancy-related concerns by email. If you have severe pain, trouble breathing or heavy bleeding, call emergency services now.",
+      },
       events: (ctx) => [
         specialtyEvent("staff_handoff", { route: SPECIALTY.onCallRoute, priority: "urgent", reason: ctx.message || "" }),
         specialtyEvent("hook", { hook: "onTurn/specialty", ruleId: "massage_red_flag" }),
@@ -227,6 +268,8 @@ export function status(ctx = {}) { return statusFor(SPECIALTY, ctx); }
 export const hooks = {
   beforeCallStart, onCallStart, decide, afterTranscribe, beforeSynthesize,
   onInterrupt, onCallEnd, onStateChanged, scheduleDescriptor, status,
+  emailTemplates: SPECIALTY.emailTemplates,
+  scripts: SPECIALTY.scripts,
 };
 
 export default hooks;

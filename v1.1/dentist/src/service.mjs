@@ -15,6 +15,10 @@ import {
   createCallSummary,
 } from "./receptionist.mjs";
 import { deliverEscalation, deliverSms, providerStatus, sendLeadEmail, syncCalendar, syncCrm } from "./integrations.mjs";
+import {
+  deliverEmail, emailProviderStatus, htmlToText, isEmailOptOut,
+  normalizeEmailAddress, renderEmail, stripQuotedReply,
+} from "./email.mjs";
 import { createStore, normalizeEventRecord } from "./store.mjs";
 import { createTenantResolver, calendarCredentialStatus } from "./tenants.mjs";
 import { complianceForTenant, composeGreeting } from "./compliance.mjs";
@@ -40,6 +44,29 @@ function eventRecord(event, context) {
   });
 }
 
+/** Flatten a queue payload into template fields without dropping the originals. */
+function emailTemplateData(payload = {}, vertical = {}) {
+  const fields = payload.fields || {};
+  const name = [fields.firstname, fields.lastname].filter(Boolean).join(" ")
+    || fields.name || payload.name || "";
+  return {
+    ...fields,
+    ...payload,
+    name,
+    service: payload.service || fields.service || "",
+    day: payload.requestedDay || payload.day || "",
+    time: payload.requestedTime || payload.time || "",
+    timezone: payload.timezone || vertical.timezone || "",
+    caller: payload.caller || name,
+    reason: payload.reason || payload.intent || "",
+    outcome: payload.outcome || "",
+    actionItems: Array.isArray(payload.actionItems)
+      ? payload.actionItems.map((item) => `- ${item}`).join("\n")
+      : String(payload.actionItems || ""),
+    compliance: payload.compliance || vertical.compliance || "",
+  };
+}
+
 export function createService(env = {}, options = {}) {
   const store = options.store || createStore(env);
   const phrase = options.phrase || identity;
@@ -47,6 +74,7 @@ export function createService(env = {}, options = {}) {
   const tenantResolver = options.tenantResolver || createTenantResolver(env);
   const decide = options.decide || null;
   const specialtyHooks = options.specialtyHooks || null;
+  const providers = () => ({ ...providerStatus(env), email: emailProviderStatus(env) });
 
   async function resolveTenant(input = {}) {
     if (input.tenant) return input.tenant;
@@ -107,7 +135,27 @@ export function createService(env = {}, options = {}) {
     }
 
     if (kind === "crm") return { ...job, ...(await syncCrm(env, job.payload)) };
-    if (kind === "email") return { ...job, ...(await sendLeadEmail(env, job.payload)) };
+    if (kind === "email") {
+      const payload = job.payload || {};
+      const vertical = resolveVertical(payload.verticalId || env.DEFAULT_VERTICAL || "dental");
+      const recipient = normalizeEmailAddress(job.to || payload.to || payload.fields?.email || payload.email);
+      if (recipient && await store.isEmailOptedOut(recipient)) {
+        return { ...job, ok: true, mode: "opt_out_suppressed", suppressed: true };
+      }
+      if (payload.template) {
+        if (!recipient) return { ...job, ok: false, mode: "error", reason: "missing_recipient" };
+        const tenant = payload.tenantId ? await tenantResolver.resolveById(payload.tenantId) : null;
+        const rendered = renderEmail({
+          template: payload.template,
+          data: emailTemplateData(payload, vertical),
+          vertical,
+          specialty: specialtyHooks,
+          businessName: tenant?.businessName || null,
+        });
+        return { ...job, ...(await deliverEmail(env, { to: recipient, from: env.EMAIL_FROM, ...rendered })) };
+      }
+      return { ...job, ...(await sendLeadEmail(env, payload)) };
+    }
     if (kind === "calendar") return { ...job, ...(await syncCalendar(env, job.payload, job.credentialRef)) };
     if (kind === "event") return { ...job, ...(await store.add(job.payload)) };
     if (kind === "escalation") return { ...job, ...(await deliverEscalation(env, job.payload)) };
@@ -166,7 +214,27 @@ export function createService(env = {}, options = {}) {
         tenantId: context.tenant?.id || null,
       });
       jobs.push({ kind: "crm", payload });
-      jobs.push({ kind: "email", payload: { ...payload, template: "new_lead", sessionId: context.sessionId } });
+      const emailTemplate = result.intent === "emergency"
+        ? "emergency_handoff"
+        : result.booking ? "booking_confirmation" : "new_lead";
+      if (result.lead?.email) {
+        jobs.push({
+          kind: "email",
+          payload: {
+            ...payload,
+            template: emailTemplate,
+            sessionId: context.sessionId,
+            ...(result.booking ? {
+              service: result.booking.service,
+              requestedDay: result.booking.requestedDay,
+              requestedTime: result.booking.requestedTime,
+              timezone: result.booking.timezone,
+            } : {}),
+          },
+        });
+      } else if (env.EMAIL_WEBHOOK_URL) {
+        jobs.push({ kind: "email", payload: { ...payload, sessionId: context.sessionId } });
+      }
     }
     if (result.booking) {
       jobs.push({
@@ -215,7 +283,7 @@ export function createService(env = {}, options = {}) {
       context,
       events: saved,
       jobs: await runJobs(jobs, context.sideEffectsAllowed),
-      providers: providerStatus(env),
+      providers: providers(),
       specialty: specialized ? { id: specialized.specialty, ruleId: specialized.ruleId, priority: specialized.priority, routing: specialized.routing } : null,
     };
   }
@@ -246,7 +314,7 @@ export function createService(env = {}, options = {}) {
         });
       }
     }
-    return { ...result, events: saved, context, jobs: await runJobs(jobs, context.sideEffectsAllowed), providers: providerStatus(env) };
+    return { ...result, events: saved, context, jobs: await runJobs(jobs, context.sideEffectsAllowed), providers: providers() };
   }
 
   async function callSummary(input = {}) {
@@ -272,7 +340,7 @@ export function createService(env = {}, options = {}) {
     if (summary.sentTo.includes("email")) {
       jobs.push({ kind: "email", payload: { template: "call_summary", tenantId: context.tenant?.id || null, fields: summary } });
     }
-    return { summary, events: saved, context, jobs: await runJobs(jobs, context.sideEffectsAllowed), providers: providerStatus(env) };
+    return { summary, events: saved, context, jobs: await runJobs(jobs, context.sideEffectsAllowed), providers: providers() };
   }
 
   async function routing(input = {}) {
@@ -284,7 +352,65 @@ export function createService(env = {}, options = {}) {
       label: result.allowed ? "Inquiry routed" : "Routing not in tier",
       detail: result.message,
     }], context);
-    return { ...result, events: saved, context, jobs: await runJobs([], context.sideEffectsAllowed), providers: providerStatus(env) };
+    return { ...result, events: saved, context, jobs: await runJobs([], context.sideEffectsAllowed), providers: providers() };
+  }
+
+  /**
+   * Inbound email turn: opt-out handling, the normal chat pipeline and a
+   * threaded reply to the sender. The caller decides whether the reply is
+   * actually delivered (deliver:false keeps it for tests and admin previews).
+   */
+  async function emailInbound(input = {}) {
+    const from = normalizeEmailAddress(input.from);
+    const to = normalizeEmailAddress(input.to);
+    const subject = String(input.subject || "").slice(0, 300);
+    const message = stripQuotedReply(String(input.text || "") || htmlToText(input.html || "")).slice(0, 8000);
+    const tenant = input.tenant || await tenantResolver.resolveByEmail(to);
+    const context = await contextFor({ ...input, tenant, channel: "email" });
+    const vertical = resolveVertical(context.verticalId);
+    const businessName = tenant.businessName || vertical.businessName;
+
+    if (from && await store.isEmailOptedOut(from)) {
+      return { replied: false, reason: "opted_out", context };
+    }
+
+    if (isEmailOptOut(message)) {
+      const optOut = await store.addEmailOptOut(from, "email-reply");
+      const saved = await store.add(eventRecord({
+        type: "opt_out", channel: "email", label: "Email opt-out honored", detail: from,
+      }, context));
+      const confirmation = input.deliver === false
+        ? { ok: true, mode: "suppressed" }
+        : await deliverEmail(env, {
+          to: from, from: env.EMAIL_FROM,
+          ...renderEmail({ template: "opt_out_confirmation", data: { business: businessName }, vertical, specialty: specialtyHooks }),
+        });
+      return { replied: Boolean(confirmation.ok) && confirmation.mode !== "suppressed", optOut, events: [saved], delivery: confirmation, context };
+    }
+
+    const result = await chat({
+      message: message || "(empty email)",
+      channel: "email",
+      email: from,
+      sessionId: input.sessionId || `email-${from || "unknown"}`,
+      tenant,
+      toNumber: context.toNumber,
+      tierId: input.tierId,
+      sideEffectsAllowed: input.sideEffectsAllowed,
+    });
+    const reply = renderEmail({
+      template: "inbound_reply",
+      data: { subject, replyText: result.text, business: businessName },
+      vertical,
+      specialty: specialtyHooks,
+    });
+    const delivery = input.deliver === false
+      ? { ok: true, mode: "suppressed" }
+      : await deliverEmail(env, {
+        to: from, from: env.EMAIL_FROM, replyTo: to, ...reply,
+        headers: input.messageId ? { "In-Reply-To": input.messageId, References: input.messageId } : {},
+      });
+    return { replied: true, result, reply, delivery, context };
   }
 
   return {
@@ -294,6 +420,7 @@ export function createService(env = {}, options = {}) {
     missedCall,
     callSummary,
     routing,
+    emailInbound,
     events: (limit = 200) => store.list(limit),
     clear: () => store.clear(),
     dispatch,

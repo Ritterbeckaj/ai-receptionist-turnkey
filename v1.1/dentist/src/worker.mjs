@@ -80,6 +80,13 @@ export default {
     });
   },
 
+  email(message, env, ctx) {
+    return core.email(message, env, ctx, {
+      tenantResolver: createTenantResolver(env),
+      specialty: specialtyHooks,
+    });
+  },
+
   queue(batch, env, ctx) {
     return core.queue(batch, env, ctx);
   },
