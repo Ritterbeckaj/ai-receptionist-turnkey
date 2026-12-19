@@ -16,7 +16,7 @@ import {
 } from "./specialty-core.mjs";
 
 const vertical = verticalFor({ verticalId: "massage" });
-const priceAnswer = vertical.faq.find((item) => /price|cost|how much/i.test(item.q))?.a || vertical.faq[0].a;
+const priceAnswer = `Our session prices: ${vertical.services.map((service) => `${service.name} ${service.price}`).join(", ")}. Add-ons are confirmed by the desk before you pay.`;
 const isFaq = (text) => /\b(price|cost|how much|gift card|gift certificate|buy a gift|present)\b/i.test(text);
 const windowFor = (ctx = {}) => timeWindow(ctx.now || new Date(), {
   afterHour: SPECIALTY.capacity.impulseWindowAfterHour,
@@ -33,7 +33,7 @@ export const SPECIALTY = Object.freeze({
   onCallRoute: "massage-scheduling",
   voiceAddendum: "If you are calling tonight or this weekend, I can hold a session right now.",
   chatAddendum: "Booking tonight or this weekend? I can hold a slot before you hang up.",
-  emailAddendum: "Email bookings are held for 24 hours; for medical concerns the licensed therapist handles intake before any session.",
+  emailAddendum: "Email is answered automatically, including after hours; ask for a time and a hold is placed. For medical concerns the licensed therapist handles intake before any session.",
   scripts: {
     chat: {
       red_flag: "Pregnancy concerns, injuries and medical conditions go to the licensed therapist; severe pain or trouble breathing means emergency care now.",
@@ -59,7 +59,7 @@ export const SPECIALTY = Object.freeze({
     },
     booking_confirmation: {
       subject: "{{business}}: your session is held",
-      body: "Hi {{name}},\n\nYour {{service}} is held for {{day}} at {{time}} ({{timezone}}).\n\nPlease arrive ten minutes early for intake. Reply CONFIRM to keep it, or ask for another time; cancellations inside 24 hours may incur a fee.\n\n{{compliance}}",
+      body: "Hi {{name}},\n\nYour {{service}} is held for {{when}}.\n\nPlease arrive ten minutes early for intake. Reply CONFIRM to keep it, or ask for another time; cancellations inside 24 hours may incur a fee.\n\n{{compliance}}",
     },
     follow_up: {
       subject: "{{business}}: book your next session?",
@@ -105,7 +105,7 @@ export const SPECIALTY = Object.freeze({
       id: "massage_red_flag",
       intent: "massage_red_flag",
       priority: "urgent",
-      test: (text) => /\b(pregnan\w*|injur\w*|medical condition|severe (abdominal|back|chest|pelvic) pain|can'?t breathe|faint\w*|uncontrolled bleeding|blood clot|recent surgery)\b/i.test(text),
+      test: (text) => /\b(severe (abdominal|back|chest|pelvic) pain|can'?t breathe|uncontrolled bleeding|blood clot|recent surgery|pregnan\w* (with|and) (severe )?(pain|bleeding|complications?)|injur\w* (with|and) (severe|numbness|bleeding))\b/i.test(text),
       reply: () => "I cannot assess medical symptoms or pregnancy-related concerns over the phone. If you have severe pain, trouble breathing or heavy bleeding, call emergency services now. I have noted your request for licensed-therapist intake and I am not placing a session hold.",
       replyByChannel: {
         chat: "I cannot assess medical symptoms here. If you have severe pain, trouble breathing or heavy bleeding, call emergency services now. I routed your note to the licensed therapist and I am not holding a session.",

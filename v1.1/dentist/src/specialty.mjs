@@ -41,7 +41,7 @@ export const SPECIALTY = Object.freeze({
     },
     voice: {
       opening: "Bright Smile Dental answers emergencies first, then new patients, then routine visits.",
-      emergency: "Swelling, bleeding, fever, trauma or trouble breathing moves you straight to the on-call dentist.",
+      emergency: "Trouble breathing or uncontrolled bleeding means call emergency services now; swelling, fever or trauma go to the on-call dentist.",
       closing: "A one-page summary of this call goes to the office; urgent cases are paged before we hang up.",
     },
     email: {
@@ -51,12 +51,12 @@ export const SPECIALTY = Object.freeze({
   },
   emailTemplates: {
     new_lead: {
-      subject: "{{business}}: your new-patient request",
-      body: "Hi {{name}},\n\nThank you for contacting {{business}}. We received your request and will confirm your new-patient exam and x-rays shortly.\n\nTo speed things up, reply with:\n- your preferred day and time\n- your dental insurance plan (if any)\n\nIf you are in pain right now, reply with EMERGENCY in the subject and we will prioritize you.\n\n{{compliance}}",
+      subject: "{{business}}: your appointment request",
+      body: "Hi {{name}},\n\nThank you for contacting {{business}}. We received your request and will confirm the right appointment for you shortly.\n\nTo speed things up, reply with:\n- your preferred day and time\n- your dental insurance plan (if any)\n\nIf you are in pain right now, reply with EMERGENCY in the subject and we will prioritize you.\n\n{{compliance}}",
     },
     booking_confirmation: {
       subject: "{{business}}: your appointment is held",
-      body: "Hi {{name}},\n\nYour {{service}} appointment is held for {{day}} at {{time}} ({{timezone}}).\n\nReply CONFIRM to keep it, or send another day and time that works better.\n\nPlease bring a photo ID and your insurance card. For swelling, fever or trauma, call us right away; for trouble breathing, call emergency services.\n\n{{compliance}}",
+      body: "Hi {{name}},\n\nYour {{service}} appointment is held for {{when}}.\n\nReply CONFIRM to keep it, or send another day and time that works better.\n\nPlease bring a photo ID and your insurance card. For swelling, fever or trauma, call us right away; for trouble breathing, call emergency services.\n\n{{compliance}}",
     },
     follow_up: {
       subject: "{{business}}: how are you feeling?",
@@ -153,7 +153,7 @@ export const SPECIALTY = Object.freeze({
       reply: () => "I can hold a same-day or same-week appointment. Which service are you looking for, and what day works best?",
       events: () => [specialtyEvent("priority_booking", { lane: "routine", holdMinutes: 20 })],
       jobs: (ctx) => [{ kind: "calendar", payload: { operation: "hold", service: "hygiene", window: "same-week", tenantId: ctx.tenant?.id || "default" }, credentialRef: ctx.tenant?.calendarApiKeyRef || "CALENDAR_API_KEY" }],
-      booking: () => ({ service: "hygiene", window: "same-week", status: "held" }),
+      booking: (ctx) => ({ service: /whiten/i.test(ctx.message || "") ? "whitening" : /pain|tooth/i.test(ctx.message || "") ? "tooth-pain" : /exam|new patient/i.test(ctx.message || "") ? "exam" : "hygiene", window: "same-week", status: "held" }),
       metrics: { bookingLane: "routine" },
     },
   ],

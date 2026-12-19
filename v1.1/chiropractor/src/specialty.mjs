@@ -54,7 +54,7 @@ export const SPECIALTY = Object.freeze({
     },
     booking_confirmation: {
       subject: "{{business}}: your visit is held",
-      body: "Hi {{name}},\n\nYour {{service}} is held for {{day}} at {{time}} ({{timezone}}).\n\nReply CONFIRM to keep it, or send the day that fits your recurring plan better and we will update the series.\n\n{{compliance}}",
+      body: "Hi {{name}},\n\nYour {{service}} is held for {{when}}.\n\nReply CONFIRM to keep it, or send the day that fits your recurring plan better and we will update the series.\n\n{{compliance}}",
     },
     follow_up: {
       subject: "{{business}}: time for a check-in?",
@@ -98,7 +98,7 @@ export const SPECIALTY = Object.freeze({
       id: "chiro_red_flag",
       intent: "chiro_red_flag",
       priority: "urgent",
-      test: (text) => /\b(numbness|loss of bladder control|lost bladder|bowel control|severe pain after (an |the )?injury|after an injury|can'?t walk|uncontrolled bleeding|head injury|stroke|faint\w*)\b/i.test(text),
+      test: (text) => /\b(numbness|loss of bladder control|lost bladder|bowel control|severe pain after (an |the )?injury|can'?t walk|uncontrolled bleeding|head injury|stroke|faint\w*)\b/i.test(text),
       reply: () => "I cannot assess an injury over the phone. Because of the signs you described, seek urgent medical care or call emergency services now. I have noted the request for the team, and I am not placing an adjustment hold.",
       replyByChannel: {
         chat: "I cannot assess an injury here. Because of the signs you described, seek urgent medical care or call emergency services now. I noted the request for the team and I am not holding an adjustment.",
@@ -134,7 +134,7 @@ export const SPECIALTY = Object.freeze({
       id: "recall_candidate",
       intent: "recall_candidate",
       priority: "normal",
-      test: (text) => /\b(it'?s been|last (visit|adjustment)|should i come back|have i missed|recall|reminder|six weeks|2 months|60 days|90 days)\b/i.test(text),
+      test: (text) => /\b(it'?s been|last (visit|adjustment)|should i come back|have i missed|recall|six weeks|2 months|60 days|90 days)\b/i.test(text),
       reply: () => "That sounds like a recall check. I can place you in the recall lane and log the follow-up for the team; I cannot assess whether your plan needs clinical review.",
       events: (ctx) => [
         specialtyEvent("recall_candidate", { reason: ctx.message || "", lane: "recall" }),

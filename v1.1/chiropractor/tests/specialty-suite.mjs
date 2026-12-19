@@ -60,7 +60,7 @@ check("every scenario resolves to its expected intent and priority", () => {
     assert.ok(result, `no rule for ${item.message}`);
     assert.equal(result.intent, item.expectIntent, `intent mismatch: ${item.message}`);
     assert.equal(result.priority, item.expectPriority, `priority mismatch: ${item.message}`);
-    assert.ok(result.events.some((event) => event.type === "hook" || event.type !== "compliance"), `no events: ${item.message}`);
+    assert.ok(result.events.some((event) => event.type !== "compliance"), `no specialty events: ${item.message}`);
   }
 });
 
@@ -172,16 +172,21 @@ check("specialty script pack covers chat, voice and email channels", () => {
 });
 
 check("channel-specific rule copy is used for email", () => {
-  const urgent = SPECIALTY.scenario[0];
-  const email = hooks.decide(urgent.message, ctxFor(urgent.message, { channel: "email" }));
-  const chat = hooks.decide(urgent.message, ctxFor(urgent.message, { channel: "chat" }));
-  assert.ok(email && chat);
-  assert.notEqual(email.replyText, chat.replyText);
+  const rule = SPECIALTY.rules.find((item) => item.replyByChannel?.email && item.replyByChannel?.chat);
+  assert.ok(rule, "at least one rule must define channel copy");
+  const message = SPECIALTY.scenario.find((item) => hooks.decide(item.message, ctxFor(item.message))?.ruleId === rule.id)?.message;
+  assert.ok(message, `no scenario reaches ${rule.id}`);
+  const email = hooks.decide(message, ctxFor(message, { channel: "email" }));
+  const chat = hooks.decide(message, ctxFor(message, { channel: "chat" }));
+  assert.equal(email.replyText, rule.replyByChannel.email);
+  assert.equal(chat.replyText, rule.replyByChannel.chat);
+  assert.notEqual(rule.replyByChannel.email, rule.replyByChannel.chat);
 });
 
 check("specialty email templates are field-specific", () => {
   const vertical = resolveVertical(SPECIALTY.verticalId);
   for (const key of ["new_lead", "booking_confirmation", "follow_up", "emergency_handoff"]) {
+    assert.ok(SPECIALTY.emailTemplates[key], `specialty must define ${key}`);
     const rendered = renderEmail({ template: key, data: { name: "Sam" }, vertical, specialty: SPECIALTY });
     assert.match(rendered.subject, new RegExp(vertical.businessName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `subject for ${key} names the business`);
   }

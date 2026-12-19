@@ -183,18 +183,24 @@ export function createStore(env = {}) {
   async function isEmailOptedOut(email) {
     const normalized = normalizeEmailAddress(email);
     if (!normalized) return false;
-    if (emailOptOuts.has(normalized)) return true;
+    const candidates = [normalized];
+    const at = normalized.indexOf("@");
+    const base = `${normalized.slice(0, at).replace(/\+.*$/, "")}${normalized.slice(at)}`;
+    if (base !== normalized) candidates.push(base);
+    if (candidates.some((item) => emailOptOuts.has(item))) return true;
     if (env.DB) {
-      try {
-        const { results } = await env.DB.prepare("SELECT email FROM email_opt_outs WHERE email = ? LIMIT 1")
-          .bind(normalized).all();
-        if (results?.length) {
-          emailOptOuts.add(normalized);
+      for (const candidate of candidates) {
+        try {
+          const { results } = await env.DB.prepare("SELECT email FROM email_opt_outs WHERE email = ? LIMIT 1")
+            .bind(candidate).all();
+          if (results?.length) {
+            emailOptOuts.add(candidate);
+            return true;
+          }
+        } catch (error) {
+          console.error("D1 email opt-out read failed; suppressing email fail-closed", error);
           return true;
         }
-      } catch (error) {
-        console.error("D1 email opt-out read failed; suppressing email fail-closed", error);
-        return true;
       }
     }
     return false;

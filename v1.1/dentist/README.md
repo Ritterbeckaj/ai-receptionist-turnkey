@@ -115,3 +115,23 @@ v1.1 observed results: `27 ES modules checked`, config checks including `migrati
 - https://dentaleconomics.com/practice/article/55385634/the-economics-of-missed-calls-quantifying-revenue-loss-in-dental-practices
 - https://trillet.ai/blogs/cost-of-a-missed-call-for-dental-practices
 - https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/
+
+## v1.2 email channel
+
+- Inbound email through Cloudflare Email Routing (`email()` entrypoint) or `POST /webhooks/email/inbound` with `x-webhook-token`.
+- Outbound through the Cloudflare `send_email` binding, Resend, SendGrid, Mailgun or a generic webhook; explicit dry-run without credentials.
+- Email opt-outs persist in D1 and are honored before any reply; replies are threaded with `In-Reply-To`.
+- Per-specialty chat, voice and email scripts plus field-specific email templates live in `src/specialty.mjs`.
+- `migrations/0003_v1_2.sql` upgrades existing databases.
+
+## Shipping package
+
+This directory is a ready-to-ship package for AI Receptionist for Dental Offices v1.2.0:
+
+- `LICENSE`, `COPYRIGHT.md` - MIT license and notices
+- `PRIVACY.md`, `TERMS.md` - privacy policy and terms templates (fill the operator fields)
+- `SECURITY.md` - auth model, secret inventory, hardening checklist
+- `CHANGELOG.md`
+- `docs/CONFIGURATION.md` - every binding, variable and secret
+- `docs/DEPLOYMENT.md` - deployment options
+- `release/` - deterministic deployable zip with recorded SHA256 hashes

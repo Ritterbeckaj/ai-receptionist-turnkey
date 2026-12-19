@@ -31,6 +31,7 @@ const wrangler = JSON.parse(await readFile(path.join(root, "wrangler.jsonc"), "u
 const schema = await readFile(path.join(root, "schema.sql"), "utf8");
 const migration = await readFile(path.join(root, "migrations/0001_initial.sql"), "utf8");
 const upgrade = await readFile(path.join(root, "migrations/0002_v1_1.sql"), "utf8");
+const emailUpgrade = await readFile(path.join(root, "migrations/0003_v1_2.sql"), "utf8");
 
 for (const script of ["test", "demo", "build:release", "check:syntax", "check:worker", "verify", "deploy"]) {
   if (!pkg.scripts?.[script]) throw new Error(`package.json missing script: ${script}`);
@@ -53,9 +54,13 @@ for (const token of ["tenant_id", "to_number", "webhook_deliveries"]) {
 for (const token of ["ALTER TABLE events ADD COLUMN tenant_id", "ALTER TABLE events ADD COLUMN to_number", "CREATE TABLE IF NOT EXISTS webhook_deliveries"]) {
   if (!upgrade.includes(token)) throw new Error(`migrations/0002_v1_1.sql missing: ${token}`);
 }
+if (!schema.includes("email_opt_outs")) throw new Error("schema.sql missing email_opt_outs table");
+for (const token of ["CREATE TABLE IF NOT EXISTS email_opt_outs", "CREATE TABLE IF NOT EXISTS tenant_email_addresses"]) {
+  if (!emailUpgrade.includes(token)) throw new Error(`migrations/0003_v1_2.sql missing: ${token}`);
+}
 if (schema.includes("api_key") && !schema.includes("calendar_api_key_ref")) {
   throw new Error("schema.sql stores an api_key column without a reference column");
 }
 
 console.log(`Syntax OK: ${modules.length} ES modules checked`);
-console.log(`Config OK: package.json, wrangler.jsonc, schema.sql, migrations/0001_initial.sql, migrations/0002_v1_1.sql`);
+console.log(`Config OK: package.json, wrangler.jsonc, schema.sql, migrations/0001_initial.sql, migrations/0002_v1_1.sql, migrations/0003_v1_2.sql`);

@@ -2,13 +2,13 @@
 -- Safe to apply once through `wrangler d1 migrations apply DB`.
 
 CREATE TABLE IF NOT EXISTS email_opt_outs (
-  email       TEXT PRIMARY KEY,
+  email       TEXT PRIMARY KEY COLLATE NOCASE,
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   source      TEXT NOT NULL DEFAULT 'email'
 );
 
 CREATE TABLE IF NOT EXISTS tenant_email_addresses (
-  email       TEXT PRIMARY KEY,
+  email       TEXT PRIMARY KEY COLLATE NOCASE,
   tenant_id   TEXT NOT NULL REFERENCES tenants(id),
   label       TEXT,
   active      INTEGER NOT NULL DEFAULT 1,

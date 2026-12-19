@@ -26,7 +26,7 @@ import {
   verifyTelnyxSignature,
   verifyTwilioSignature,
 } from "./integrations.mjs";
-import { normalizeEmailAddress, parseInboundEmail } from "./email.mjs";
+import { authenticationVerdict, emailDedupeKey, emailProvider, normalizeEmailAddress, parseInboundEmail } from "./email.mjs";
 
 export const VERSION = "1.2.0";
 
@@ -73,6 +73,15 @@ function requestId() {
   return globalThis.crypto?.randomUUID?.() || `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function redactTenant(tenant) {
+  if (!tenant) return null;
+  return {
+    id: tenant.id, slug: tenant.slug, name: tenant.name, toNumber: tenant.toNumber,
+    verticalId: tenant.verticalId, tierId: tenant.tierId, businessName: tenant.businessName,
+    timezone: tenant.timezone, source: tenant.source,
+  };
+}
+
 function adminAuthorized(request, env) {
   if (env.ALLOW_UNAUTHENTICATED_ADMIN === "true") return true;
   if (!env.ADMIN_TOKEN) return false;
@@ -85,7 +94,7 @@ function liveSideEffectsConfigured(env) {
   return Boolean(
     env.TWILIO_ACCOUNT_SID || env.TELNYX_API_KEY || env.CRM_WEBHOOK_URL
     || env.EMAIL_WEBHOOK_URL || env.CALENDAR_WEBHOOK_URL || env.ESCALATION_WEBHOOK_URL,
-  );
+  ) || emailProvider(env) !== "dry-run";
 }
 
 function sideEffectsAuthorized(request, env) {
@@ -173,6 +182,7 @@ export default {
       if (path === "/api/tenants/resolve" && (request.method === "GET" || request.method === "POST")) {
         if (!adminAuthorized(request, env)) return withCors(json({ error: "unauthorized" }, 401), request, env);
         const input = request.method === "POST" ? await readJson(request) : {};
+        if (input.__invalidJson) return withCors(json({ error: "invalid_json" }, 400), request, env);
         const toNumber = input.toNumber || input.to || url.searchParams.get("toNumber") || url.searchParams.get("to");
         const tenantId = input.tenantId || input.tenantSlug || url.searchParams.get("tenantId") || url.searchParams.get("tenant");
         const tenant = toNumber
@@ -188,7 +198,7 @@ export default {
 
       if (path === "/api/events" && request.method === "GET") {
         if (!adminAuthorized(request, env)) return withCors(json({ error: "unauthorized" }, 401), request, env);
-        const limit = Math.min(Number(url.searchParams.get("limit")) || 200, 1000);
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 200, 1), 1000);
         const tenantId = url.searchParams.get("tenantId");
         let events = await service.events(limit);
         if (tenantId) events = events.filter((event) => event.tenant_id === tenantId || event.tenant === tenantId);
@@ -212,7 +222,7 @@ export default {
       if (path === "/api/chat" && request.method === "POST") {
         const denied = unauthorizedForLiveSideEffects(request, env);
         if (denied) return denied;
-        const body = await readJson(request);
+        const { tenant: _rawTenant, ...body } = await readJson(request);
         if (body.__invalidJson) return withCors(json({ error: "invalid_json" }, 400), request, env);
         const result = await service.chat({ ...body, sideEffectsAllowed: sideEffectsAuthorized(request, env) });
         log(env, "chat", {
@@ -223,13 +233,17 @@ export default {
           to: result.context.toNumber,
           jobs: result.jobs.length,
         });
-        return withCors(json(result), request, env);
+        return withCors(json({
+          ...result,
+          context: { ...result.context, tenant: redactTenant(result.context.tenant) },
+        }), request, env);
       }
 
       if (path === "/api/missed-call" && request.method === "POST") {
         const denied = unauthorizedForLiveSideEffects(request, env);
         if (denied) return denied;
         const body = await readJson(request);
+        if (body.__invalidJson) return withCors(json({ error: "invalid_json" }, 400), request, env);
         const result = await service.missedCall({ ...body, sideEffectsAllowed: sideEffectsAuthorized(request, env) });
         log(env, "missed_call", { sent: result.sent, tier: result.context.tierId, tenant: result.context.tenant?.id || "default", jobs: result.jobs.length });
         return withCors(json(result), request, env);
@@ -239,6 +253,7 @@ export default {
         const denied = unauthorizedForLiveSideEffects(request, env);
         if (denied) return denied;
         const body = await readJson(request);
+        if (body.__invalidJson) return withCors(json({ error: "invalid_json" }, 400), request, env);
         const result = await service.callSummary({ ...body, sideEffectsAllowed: sideEffectsAuthorized(request, env) });
         log(env, "call_summary", { id: result.summary.id, reason: result.summary.reason, tenant: result.context.tenant?.id || "default" });
         return withCors(json(result), request, env);
@@ -248,6 +263,7 @@ export default {
         const denied = unauthorizedForLiveSideEffects(request, env);
         if (denied) return denied;
         const body = await readJson(request);
+        if (body.__invalidJson) return withCors(json({ error: "invalid_json" }, 400), request, env);
         const result = await service.routing({ ...body, sideEffectsAllowed: sideEffectsAuthorized(request, env) });
         log(env, "routing", { allowed: result.allowed, staff: result.staff?.id || null, tenant: result.context.tenant?.id || "default" });
         return withCors(json(result), request, env);
@@ -257,6 +273,7 @@ export default {
         const denied = unauthorizedForLiveSideEffects(request, env);
         if (denied) return denied;
         const body = await readJson(request);
+        if (body.__invalidJson) return withCors(json({ error: "invalid_json" }, 400), request, env);
         const meta = hooks.specialtyStatus ? hooks.specialtyStatus() : null;
         const fallbackSeed = [
           { message: "Hi, do you take insurance and can I book a cleaning tomorrow at 10am?", intent: "faq/booking" },
@@ -325,7 +342,9 @@ export default {
           const optOut = await service.store.addOptOut(from, "twilio-webhook");
           if (!optOut.ok) log(env, "opt_out_write_failed", { reason: optOut.reason || "unknown", from: normalizePhoneNumber(from) });
           await service.store.add({ type: "opt_out", channel: "sms", label: "SMS opt-out honored", detail: from, session_id: from, to_number: normalizePhoneNumber(to) });
-          return twiml("You are opted out. No further automated texts will be sent.");
+          return optOut.ok
+            ? twiml("You are opted out. No further automated texts will be sent.")
+            : twiml("We could not process your opt-out automatically. Please call the office and we will remove your number.");
         }
         const result = await service.chat({ message: body, phone: from, toNumber: to, sessionId: `sms-${from}` });
         return twiml(result.text);
@@ -358,7 +377,12 @@ export default {
         const text = payload.text || "";
         if (isOptOut(text)) {
           const optOut = await service.store.addOptOut(from, "telnyx-webhook");
-          if (!optOut.ok) log(env, "opt_out_write_failed", { reason: optOut.reason || "unknown", from: normalizePhoneNumber(from) });
+          if (!optOut.ok) {
+            log(env, "opt_out_write_failed", { reason: optOut.reason || "unknown", from: normalizePhoneNumber(from) });
+            await service.store.add({ type: "opt_out", channel: "sms", label: "SMS opt-out honored", detail: String(from), session_id: String(from), to_number: normalizePhoneNumber(to) });
+            // 5xx so the carrier retries the delivery instead of losing the opt-out.
+            return withCors(json({ error: "opt_out_write_failed" }, 500), request, env);
+          }
           await service.store.add({ type: "opt_out", channel: "sms", label: "SMS opt-out honored", detail: String(from), session_id: String(from), to_number: normalizePhoneNumber(to) });
           return withCors(json({ ok: true, optedOut: true }), request, env);
         }
@@ -386,7 +410,7 @@ export default {
         const from = normalizeEmailAddress(body.from);
         const to = normalizeEmailAddress(body.to);
         if (!from) return withCors(json({ error: "missing_from" }, 400), request, env);
-        const dedupeId = String(body.messageId || `${from}:${body.subject || ""}:${String(body.text || "").slice(0, 120)}`);
+        const dedupeId = emailDedupeKey({ from, subject: body.subject, text: body.text, messageId: body.messageId });
         if (!await service.store.recordWebhook("email", dedupeId)) {
           return withCors(json({ ok: true, duplicate: true }), request, env);
         }
@@ -394,6 +418,7 @@ export default {
           from, to,
           subject: body.subject, text: body.text, html: body.html, messageId: body.messageId,
           tenantId: body.tenantId, toNumber: body.toNumber, tierId: body.tierId,
+          autoSubmitted: body.autoSubmitted === true,
           deliver: body.deliver !== false,
           sideEffectsAllowed: sideEffectsAuthorized(request, env),
         });
@@ -443,7 +468,8 @@ export default {
       if (env.ASSETS) {
         const assetResponse = await env.ASSETS.fetch(request);
         if (assetResponse.status !== 404) return withCors(assetResponse, request, env);
-        if (!path.includes(".")) {
+        const apiPath = path.startsWith("/api/") || path.startsWith("/webhooks/") || path.startsWith("/agents/") || path.startsWith("/twilio/");
+        if (!path.includes(".") && !apiPath) {
           const rootRequest = new Request(new URL("/", request.url), request);
           return withCors(await env.ASSETS.fetch(rootRequest), request, env);
         }
@@ -496,9 +522,14 @@ export default {
     });
     const raw = await new Response(message.raw).text();
     const parsed = parseInboundEmail(raw);
+    // Envelope recipient is authoritative; the To header is sender-asserted.
     const from = parsed.from || normalizeEmailAddress(message.from);
-    const to = parsed.to || normalizeEmailAddress(message.to);
+    const to = normalizeEmailAddress(message.to) || parsed.to;
 
+    if (authenticationVerdict(message.headers) === "fail") {
+      log(env, "inbound_email_skipped", { reason: "authentication_failed", from });
+      return { ok: true, skipped: "authentication_failed" };
+    }
     if (!from) {
       log(env, "inbound_email_skipped", { reason: "missing_sender" });
       return { ok: true, skipped: "missing_sender" };
@@ -507,7 +538,7 @@ export default {
       log(env, "inbound_email_skipped", { reason: "auto_submitted", from });
       return { ok: true, skipped: "auto_submitted" };
     }
-    const dedupeId = parsed.messageId || `${from}:${parsed.subject}:${parsed.text.slice(0, 120)}`;
+    const dedupeId = emailDedupeKey({ from, subject: parsed.subject, text: parsed.text, messageId: parsed.messageId });
     if (!await service.store.recordWebhook("email", dedupeId)) {
       log(env, "inbound_email_duplicate", { from });
       return { ok: true, skipped: "duplicate" };
@@ -515,6 +546,7 @@ export default {
     const result = await service.emailInbound({
       from, to,
       subject: parsed.subject, text: parsed.text, html: parsed.html, messageId: parsed.messageId,
+      autoSubmitted: parsed.autoSubmitted,
       sideEffectsAllowed: true,
     });
     log(env, "inbound_email", {

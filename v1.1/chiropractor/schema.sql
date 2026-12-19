@@ -1,4 +1,4 @@
--- AI Receptionist service schema (D1 / SQLite), v1.1.0
+-- AI Receptionist service schema (D1 / SQLite), v1.2.0
 -- Managed upgrades: wrangler d1 migrations apply DB
 -- Existing v1.0 databases MUST run migrations/0002_v1_1.sql; re-applying this
 -- fresh-install schema does not ALTER existing tables.
@@ -129,13 +129,13 @@ CREATE INDEX IF NOT EXISTS idx_tenant_phone_active ON tenant_phone_numbers(to_nu
 -- VALUES ('+14155550100', 't_bright', 'Main line');
 
 CREATE TABLE IF NOT EXISTS email_opt_outs (
-  email       TEXT PRIMARY KEY,
+  email       TEXT PRIMARY KEY COLLATE NOCASE,
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   source      TEXT NOT NULL DEFAULT 'email'
 );
 
 CREATE TABLE IF NOT EXISTS tenant_email_addresses (
-  email       TEXT PRIMARY KEY,
+  email       TEXT PRIMARY KEY COLLATE NOCASE,
   tenant_id   TEXT NOT NULL REFERENCES tenants(id),
   label       TEXT,
   active      INTEGER NOT NULL DEFAULT 1,

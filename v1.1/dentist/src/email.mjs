@@ -22,18 +22,46 @@ export function normalizeEmailAddress(value) {
   if (!raw) return "";
   const angled = raw.match(/<([^>]+)>/);
   const candidate = (angled ? angled[1] : raw).trim().replace(/^mailto:/i, "");
-  return EMAIL_RE.test(candidate) ? candidate.toLowerCase() : "";
+  const at = candidate.lastIndexOf("@");
+  if (at <= 0) return "";
+  const local = candidate.slice(0, at);
+  let domain = candidate.slice(at + 1);
+  if (/[^\x00-\x7f]/.test(domain)) {
+    // IDN domains are stored punycoded so DNS-equivalent senders match.
+    try { domain = new URL(`http://${domain}`).hostname; } catch { return ""; }
+  }
+  const normalized = `${local}@${domain}`;
+  return EMAIL_RE.test(normalized) ? normalized.toLowerCase() : "";
 }
 
 export function isEmailOptOut(text) {
   const normalized = String(text || "")
+    .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
     .toLowerCase()
     .replace(/[^a-z\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!normalized) return false;
-  if (/^(stop|end|quit|cancel)$/.test(normalized)) return true;
-  return /\b(unsubscribe|opt out|optout|remove me|no more emails?|take me off)\b/.test(normalized);
+  if (/^(stop|end|quit|cancel|stopall|revoke)$/.test(normalized)) return true;
+  if (/^(please )?(stop|quit|end|unsubscribe)( (it|now|please|all|everything|already))*$/.test(normalized)) return true;
+  if (/\b(unsubscribe|opt out|optout|remove me|no more emails?|take me off)\b/.test(normalized)) return true;
+  if (/\b(stop|quit|end) (the |all )?(emails?|messages?|texts?|mail|contact|contacting|emailing|texting|sending|receiving)\b/.test(normalized)) return true;
+  if (/\bdo not (email|text|contact|message)\b/.test(normalized)) return true;
+  return false;
+}
+
+/**
+ * Best-available sender authentication from the Authentication-Results header
+ * (added by the receiving mail system). "unknown" when the header is absent, so
+ * local and no-DNS deployments keep working; "fail" must never be answered.
+ */
+export function authenticationVerdict(headers = {}) {
+  const get = (name) => (typeof headers?.get === "function" ? headers.get(name) : headers?.[name]) || "";
+  const raw = String(get("authentication-results") || "").toLowerCase();
+  if (!raw) return "unknown";
+  if (/\bdmarc=fail\b/.test(raw)) return "fail";
+  if (/\bspf=fail\b/.test(raw) && /\bdkim=fail\b/.test(raw)) return "fail";
+  return "pass";
 }
 
 /* ------------------------------------------------------------------ */
@@ -50,17 +78,7 @@ function bytesFromText(text) {
   return new TextEncoder().encode(String(text));
 }
 
-function decodeBytes(bytes) {
-  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-}
-
-function decodeBase64(value) {
-  const clean = String(value || "").replace(/[^A-Za-z0-9+/=]/g, "");
-  if (!clean) return "";
-  try { return decodeBytes(bytesFromBinary(atob(clean))); } catch { return ""; }
-}
-
-function decodeQuotedPrintable(value) {
+function quotedPrintableBytes(value) {
   const source = String(value || "").replace(/=\r?\n/g, "");
   const bytes = [];
   for (let index = 0; index < source.length; index += 1) {
@@ -72,37 +90,56 @@ function decodeQuotedPrintable(value) {
       for (const byte of bytesFromText(source[index])) bytes.push(byte);
     }
   }
-  return decodeBytes(Uint8Array.from(bytes));
+  return Uint8Array.from(bytes);
 }
 
-function decodeTransferEncoding(body, encoding) {
+/** Raw body bytes after the transfer encoding, before charset decoding. */
+function transferBytes(body, encoding) {
   const value = String(encoding || "").toLowerCase().trim();
-  if (value === "base64") return decodeBase64(body);
-  if (value === "quoted-printable") return decodeQuotedPrintable(body);
-  return String(body || "");
+  if (value === "base64") {
+    const clean = String(body || "").replace(/[^A-Za-z0-9+/=]/g, "");
+    try { return bytesFromBinary(atob(clean)); } catch { return new Uint8Array(); }
+  }
+  if (value === "quoted-printable") return quotedPrintableBytes(body);
+  return bytesFromText(body);
 }
 
 /** RFC 2047 encoded words: =?UTF-8?B?...?= and =?UTF-8?Q?...?= */
+function decodeBytesWithCharset(bytes, charset) {
+  const label = String(charset || "utf-8").toLowerCase();
+  if (/utf-?8/.test(label)) return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  let out = "";
+  for (const byte of bytes) out += String.fromCharCode(byte);
+  return out;
+}
+
+function qEncodedToBytes(payload) {
+  const source = String(payload || "").replace(/_/g, " ");
+  const bytes = [];
+  for (let index = 0; index < source.length; index += 1) {
+    const hex = source.slice(index + 1, index + 3);
+    if (source[index] === "=" && /^[0-9A-Fa-f]{2}$/.test(hex)) {
+      bytes.push(parseInt(hex, 16));
+      index += 2;
+    } else {
+      bytes.push(source.charCodeAt(index) & 0xff);
+    }
+  }
+  return Uint8Array.from(bytes);
+}
+
 export function decodeEncodedWords(value) {
-  return String(value || "").replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (match, charset, encoding, payload) => {
-    try {
-      if (String(encoding).toUpperCase() === "B") {
-        const text = decodeBytes(bytesFromBinary(atob(payload)));
-        return charsetMatchesUtf8(charset) ? text : latin1(text);
-      }
-      const qp = payload.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-      const text = decodeBytes(bytesFromText(qp));
-      return charsetMatchesUtf8(charset) ? text : latin1(qp);
-    } catch { return match; }
-  });
-}
-
-function charsetMatchesUtf8(charset) {
-  return /utf-?8/i.test(String(charset || ""));
-}
-
-function latin1(text) {
-  return String(text || "").replace(/[\u0080-\u00ff]/g, (character) => character);
+  return String(value || "")
+    // RFC 2047 §6.2: whitespace between adjacent encoded words is not content.
+    .replace(/(\?=)[ \t\r\n]+(=\?)/g, "$1$2")
+    .replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (match, charset, encoding, payload) => {
+      try {
+        if (String(encoding).toUpperCase() === "B") {
+          return decodeBytesWithCharset(bytesFromBinary(atob(payload)), charset);
+        }
+        return decodeBytesWithCharset(qEncodedToBytes(payload), charset);
+      } catch { return match; }
+    });
 }
 
 export function parseHeaderBlock(block) {
@@ -142,18 +179,22 @@ function contentTypeOf(headers) {
 }
 
 function splitMultipart(body, boundary) {
-  const marker = `--${boundary}`;
-  const segments = String(body || "").split(marker);
+  const marker = String(boundary).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Boundaries are only valid at the start of a line (RFC 2046 §5.1.1).
+  const segments = `\r\n${String(body || "")}`.split(new RegExp(`\\r?\\n--${marker}`));
   const parts = [];
   for (let index = 1; index < segments.length; index += 1) {
     const segment = segments[index];
-    if (segment.startsWith("--")) break;
-    parts.push(segment.replace(/^\r?\n/, "").replace(/\r?\n$/, ""));
+    const newlineAt = segment.indexOf("\n");
+    const restOfLine = (newlineAt >= 0 ? segment.slice(0, newlineAt) : segment).trim();
+    if (restOfLine.startsWith("--")) break; // closing delimiter
+    parts.push((newlineAt >= 0 ? segment.slice(newlineAt + 1) : "").replace(/\r?\n$/, ""));
   }
   return parts;
 }
 
 function collectLeafParts(headers, body, out, depth = 0) {
+  // Cap recursion: real mail nests 2-3 levels; deeper is treated as hostile.
   if (depth > 5) return out;
   const contentType = contentTypeOf(headers);
   if (contentType.type.startsWith("multipart/") && contentType.params.boundary) {
@@ -165,7 +206,11 @@ function collectLeafParts(headers, body, out, depth = 0) {
   }
   const disposition = String(headers["content-disposition"] || "").toLowerCase();
   if (disposition.startsWith("attachment")) return out;
-  const decoded = decodeTransferEncoding(body, headers["content-transfer-encoding"]).trim();
+  // Honour the part charset (RFC 2045 §5.2); unknown labels fall back to utf-8.
+  const decoded = decodeBytesWithCharset(
+    transferBytes(body, headers["content-transfer-encoding"]),
+    contentType.params.charset || "utf-8",
+  ).trim();
   if (!decoded) return out;
   if (contentType.type === "text/plain") out.push({ type: "text/plain", text: decoded });
   else if (contentType.type === "text/html") out.push({ type: "text/html", html: decoded });
@@ -189,9 +234,9 @@ export function htmlToText(html) {
     .trim();
 }
 
-const QUOTE_CUT_RE = /^(on .{3,200}wrote:|-{2,}\s*original message\s*-{2,}|from:\s.+|sent from my .+)$/i;
+const QUOTE_CUT_RE = /^(on .{3,500}wrote:|-{2,}\s*original message\s*-{2,}|from:\s.+|sent from my .+)$/i;
 
-/** Drop quoted history and signature blocks so the agent reads only the new message. */
+/** Drop quoted history so the agent reads only the new message (signatures stay). */
 export function stripQuotedReply(text) {
   const lines = String(text || "").split(/\r?\n/);
   const kept = [];
@@ -227,7 +272,6 @@ export function parseInboundEmail(raw) {
     html,
     autoSubmitted: (autoSubmittedHeader && autoSubmittedHeader !== "no")
       || ["bulk", "auto_reply", "junk"].includes(precedence)
-      || Boolean(headers["list-unsubscribe"])
       || /^(no-?reply|do-?not-?reply|mailer-daemon)@/i.test(normalizeEmailAddress(headers.from || "")),
   };
 }
@@ -282,7 +326,7 @@ export function renderEmail({ template = "new_lead", data = {}, vertical = {}, s
     },
     booking_confirmation: {
       subject: `${business}: your appointment is held`,
-      body: "Hi {{name}},\n\nYour {{service}} appointment is held for {{day}} at {{time}} ({{timezone}}).\n\nReply CONFIRM to keep it or with another time that works better.\n\n{{compliance}}",
+      body: "Hi {{name}},\n\nYour {{service}} appointment is held for {{when}}.\n\nReply CONFIRM to keep it or with another time that works better.\n\n{{compliance}}",
     },
     call_summary: {
       subject: `${business}: call summary`,
@@ -308,7 +352,12 @@ export function renderEmail({ template = "new_lead", data = {}, vertical = {}, s
 
   const chosen = custom || defaults[template] || defaults.new_lead;
   const subject = interpolate(chosen.subject ?? defaults[template]?.subject ?? "", scope).replace(/[\r\n]+/g, " ").trim().slice(0, 200);
-  const text = interpolate(chosen.body ?? chosen.text ?? "", scope).replace(/\n{3,}/g, "\n\n").trim();
+  const body = interpolate(chosen.body ?? chosen.text ?? "", scope).replace(/\n{3,}/g, "\n\n").trim();
+  // Every non-reply message carries a clear opt-out notice (CAN-SPAM §5(a)(3)).
+  const optOutLine = ["inbound_reply", "opt_out_confirmation", "call_summary", "emergency_handoff"].includes(template)
+    ? ""
+    : `Reply UNSUBSCRIBE to stop automated emails from ${business}.`;
+  const text = [body, optOutLine].filter(Boolean).join("\n\n");
   const html = textToHtml(text);
   return { template, subject, text, html };
 }
@@ -317,39 +366,72 @@ export function renderEmail({ template = "new_lead", data = {}, vertical = {}, s
 /* Outbound delivery                                                   */
 /* ------------------------------------------------------------------ */
 
+function encodeWord(value) {
+  const words = [];
+  let chunk = [];
+  const flush = () => {
+    if (!chunk.length) return;
+    let binary = "";
+    for (const byte of chunk) binary += String.fromCharCode(byte);
+    words.push(`=?UTF-8?B?${btoa(binary)}?=`);
+    chunk = [];
+  };
+  for (const character of Array.from(String(value || "").replace(/[\r\n]+/g, " ").trim())) {
+    const charBytes = [...bytesFromText(character)];
+    // 45 bytes -> 60 base64 chars, staying under 75 (RFC 2047 §2) without
+    // splitting a multi-byte character across words.
+    if (chunk.length + charBytes.length > 45) flush();
+    chunk.push(...charBytes);
+  }
+  flush();
+  return words.join("\r\n ");
+}
+
 export function encodeHeaderValue(value) {
   const clean = String(value || "").replace(/[\r\n]+/g, " ").trim();
   if (!/[^\x20-\x7e]/.test(clean)) return clean;
-  const bytes = bytesFromText(clean);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return `=?UTF-8?B?${btoa(binary)}?=`;
+  return encodeWord(clean);
 }
 
-/** Minimal RFC 822 message used by the Cloudflare send_email binding. */
+/** Encode only the display-name phrase; the addr-spec stays ASCII (RFC 2047 §5). */
+export function formatAddressHeader(value) {
+  const raw = String(value || "").replace(/[\r\n]+/g, " ").trim();
+  const match = raw.match(/^(.*)<([^>]+)>$/);
+  if (!match) return raw;
+  const name = match[1].trim().replace(/^"|"$/g, "");
+  const address = match[2].trim();
+  if (!name) return address;
+  if (/[^\x20-\x7e]/.test(name)) return `${encodeWord(name)} <${address}>`;
+  return `"${name.replace(/"/g, "")}" <${address}>`;
+}
+
+/** Minimal RFC 5322 message used by the Cloudflare send_email binding. */
 export function buildMimeMessage({ from, to, subject, text, html = "", headers = {} }) {
   const domain = normalizeEmailAddress(from).split("@")[1] || "localhost";
+  const crlf = (value) => String(value || "").replace(/\r?\n/g, "\r\n");
   const lines = [
-    `From: ${encodeHeaderValue(from)}`,
-    `To: ${encodeHeaderValue(to)}`,
+    `From: ${formatAddressHeader(from)}`,
+    `To: ${formatAddressHeader(to)}`,
     `Subject: ${encodeHeaderValue(subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${globalThis.crypto?.randomUUID?.() || `${Date.now()}`}@${domain}>`,
     "MIME-Version: 1.0",
   ];
   for (const [key, value] of Object.entries(headers || {})) {
-    if (value) lines.push(`${key}: ${encodeHeaderValue(value)}`);
+    if (!value) continue;
+    const safeKey = String(key).replace(/[^A-Za-z0-9-]/g, "");
+    if (safeKey) lines.push(`${safeKey}: ${encodeHeaderValue(value)}`);
   }
   if (html) {
     const boundary = `alt-${Date.now().toString(36)}`;
     lines.push(
       `Content-Type: multipart/alternative; boundary="${boundary}"`, "",
-      `--${boundary}`, "Content-Type: text/plain; charset=utf-8", "", String(text || ""),
-      `--${boundary}`, "Content-Type: text/html; charset=utf-8", "", String(html),
-      `--${boundary}--`,
+      `--${boundary}`, "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", crlf(text),
+      `--${boundary}`, "Content-Type: text/html; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", crlf(html),
+      `--${boundary}--`, "",
     );
   } else {
-    lines.push("Content-Type: text/plain; charset=utf-8", "", String(text || ""));
+    lines.push("Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", crlf(text), "");
   }
   return lines.join("\r\n");
 }
@@ -374,6 +456,24 @@ export function emailProviderStatus(env = {}) {
   };
 }
 
+/** Stable dedupe key: provider id when present, else sender + subject + body hash. */
+export function emailDedupeKey({ from = "", subject = "", text = "", messageId = "" } = {}) {
+  const id = String(messageId || "").trim().toLowerCase();
+  if (id) return id;
+  let hash = 5381;
+  const body = `${subject}\u0000${text}`;
+  for (let index = 0; index < body.length; index += 1) hash = ((hash * 33) ^ body.charCodeAt(index)) >>> 0;
+  return `${from}:${hash.toString(36)}`;
+}
+
+const PROVIDER_CREDENTIALS = Object.freeze({
+  cloudflare: ["EMAIL"],
+  resend: ["RESEND_API_KEY"],
+  sendgrid: ["SENDGRID_API_KEY"],
+  mailgun: ["MAILGUN_API_KEY", "MAILGUN_DOMAIN"],
+  webhook: ["EMAIL_WEBHOOK_URL"],
+});
+
 /**
  * Send one rendered email. Always resolves:
  * { ok, mode: "dry-run"|"live"|"error", provider, to, status?, reason? }
@@ -384,18 +484,31 @@ export async function deliverEmail(env = {}, message = {}) {
   const provider = emailProvider(env);
   const from = normalizeEmailAddress(message.from || env?.EMAIL_FROM || "");
   const subject = String(message.subject || "").slice(0, 200);
-  const text = String(message.text || "");
-  const html = String(message.html || "");
+  let text = String(message.text || "");
+  let html = String(message.html || "");
+  if (env?.EMAIL_FOOTER) {
+    // Operator-controlled sender identification (postal address, legal name).
+    text = `${text}\n\n${env.EMAIL_FOOTER}`.trim();
+    html = html ? `${html}\n${textToHtml(env.EMAIL_FOOTER)}` : html;
+  }
   const replyTo = normalizeEmailAddress(message.replyTo || env?.EMAIL_REPLY_TO || "");
   const headers = message.headers || {};
 
   if (provider === "dry-run") return { ok: true, mode: "dry-run", provider, to, subject };
 
+  const missing = (PROVIDER_CREDENTIALS[provider] || []).filter((name) => !env?.[name]);
+  if (missing.length) {
+    return { ok: false, mode: "error", provider, reason: `provider_not_configured:${missing.join(",")}` };
+  }
+  if (!from) return { ok: false, mode: "error", provider, reason: "email_from_required" };
+
   if (provider === "cloudflare") {
-    if (!from) return { ok: false, mode: "error", provider, reason: "email_from_required" };
     try {
       const { EmailMessage } = await import("cloudflare:email");
-      const mime = buildMimeMessage({ from, to, subject, text, html, headers });
+      const mime = buildMimeMessage({
+        from, to, subject, text, html,
+        headers: { ...headers, ...(replyTo ? { "Reply-To": replyTo } : {}) },
+      });
       await env.EMAIL.send(new EmailMessage(from, to, mime));
       return { ok: true, mode: "live", provider, to };
     } catch (error) {
@@ -404,17 +517,22 @@ export async function deliverEmail(env = {}, message = {}) {
   }
 
   if (provider === "resend") {
+    const customHeaders = Object.fromEntries(Object.entries(headers).filter(([, value]) => value));
     return postEmailJson("https://api.resend.com/emails", { authorization: `Bearer ${env.RESEND_API_KEY}` }, {
-      from: from || env.EMAIL_FROM, to: [to], subject, text, html: html || undefined, reply_to: replyTo || undefined,
+      from: from || env.EMAIL_FROM, to: [to], subject, text, html: html || undefined,
+      reply_to: replyTo || undefined,
+      ...(Object.keys(customHeaders).length ? { headers: customHeaders } : {}),
     }, provider);
   }
 
   if (provider === "sendgrid") {
+    const customHeaders = Object.fromEntries(Object.entries(headers).filter(([, value]) => value));
     return postEmailJson("https://api.sendgrid.com/v3/mail/send", { authorization: `Bearer ${env.SENDGRID_API_KEY}` }, {
       personalizations: [{ to: [{ email: to }] }],
       from: { email: from || env.EMAIL_FROM },
       reply_to: replyTo ? { email: replyTo } : undefined,
       subject,
+      ...(Object.keys(customHeaders).length ? { headers: customHeaders } : {}),
       content: [
         { type: "text/plain", value: text || " " },
         ...(html ? [{ type: "text/html", value: html }] : []),
@@ -426,6 +544,9 @@ export async function deliverEmail(env = {}, message = {}) {
     const form = new URLSearchParams({ from: from || env.EMAIL_FROM || "", to, subject, text });
     if (html) form.set("html", html);
     if (replyTo) form.set("h:Reply-To", replyTo);
+    for (const [key, value] of Object.entries(headers)) {
+      if (value) form.set(`h:${key}`, String(value));
+    }
     const authorization = `Basic ${btoa(`api:${env.MAILGUN_API_KEY}`)}`;
     try {
       const response = await fetch(`https://api.mailgun.net/v3/${env.MAILGUN_DOMAIN}/messages`, {

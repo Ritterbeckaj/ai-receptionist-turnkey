@@ -69,13 +69,22 @@ export const ADAPTERS = Object.freeze([
     notes: "Field-mapped contact payload; replace adapter for HubSpot/Salesforce/etc.",
   },
   {
+    id: "email_channel",
+    capability: "email",
+    direction: "bidirectional",
+    route: "/webhooks/email/inbound",
+    credentials: ["EMAIL_FROM", "WEBHOOK_TOKEN", "RESEND_API_KEY", "SENDGRID_API_KEY", "MAILGUN_API_KEY", "EMAIL_WEBHOOK_URL", "EMAIL"],
+    jobKind: "email",
+    notes: "Inbound MIME or JSON webhook; outbound via Cloudflare send_email, Resend, SendGrid, Mailgun or webhook; dry-run without credentials.",
+  },
+  {
     id: "generic_email",
     capability: "email",
     direction: "outbound",
     route: "/webhooks/generic",
     credentials: ["EMAIL_WEBHOOK_URL", "WEBHOOK_TOKEN"],
     jobKind: "email",
-    notes: "Works with Resend, Postmark, Mailgun relay webhooks.",
+    notes: "Legacy lead-email relay webhook, kept for deployments without a provider.",
   },
   {
     id: "generic_calendar",
